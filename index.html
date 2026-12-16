@@ -166,6 +166,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #stage.compactGuide #distanceScale{bottom:calc(var(--dockBottom,0px) + 62px);padding:3px 5px;font-size:10px}
 #stage.compactGuide #compass{transform-origin:top right;transform:scale(.8);top:68px}
 @media(max-width:510px){#studio #stage #tools{max-width:calc(100% - 20px);top:137px}#studio #stage #elevate{font-size:11px}#studio #stage aside{max-width:70%}#studio #stage #cursor{top:177px}}
+#pinCard{margin:8px 0 10px;padding:10px 12px;border:1px solid #355452;border-radius:9px;background:#152728;font-size:12px}
+#pinCard div{display:flex;margin:4px 0;font-variant-numeric:tabular-nums}
+#pinCard output{margin-left:auto;font-family:monospace;color:#fff}
+#pinCard button{margin:4px 7px 0 0}
+#pinCard #copyNote{color:#9aefd0}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
@@ -208,9 +213,10 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="sat" hidden>
 <div class="bar"><b>Google Satellite</b><button id="closeMap" aria-label="Close satellite map">×</button></div>
 <div hidden id="gis"><b>Output centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
+<div id="pinCard" hidden><b id="pinTitle"></b><div>Latitude <output id="pinLat"></output>°</div><div>Longitude <output id="pinLng"></output>°</div><button id="copyCoords" type="button">Copy coordinates</button><span id="copyNote" aria-live="polite"></span></div>
 <p id="mapInfo">Right-click the site in Google Maps to copy its latitude and longitude.</p>
 <iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-<div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open Google Maps ↗</a><button id="clearPin">Clear location</button></div>
+<div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open pin in Google Maps ↗</a><button id="clearPin">Clear location</button></div>
 </div>
 <details id="guide"><summary>Viewer guide</summary><footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan</footer>
 <input type="file" multiple hidden id="files" accept=".las,.xyz,.pts,.pcd,.kmz,.kml,.shp,.shx,.dbf,.zip,.geojson,.dwg,.dxf,.tif,.tiff,.csv,.prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
@@ -781,17 +787,29 @@ function locate(value,derived=false){
  autoMap=derived
  if(!derived)manual=''
  pin=Number(parts[1])+','+Number(parts[2])
+ $('pinCard').hidden=false
+ $('pinTitle').textContent=(derived?'Survey centre':'Selected pin')+' · WGS 84'
+ $('pinLat').textContent=Number(parts[1]).toFixed(7)
+ $('pinLng').textContent=Number(parts[2]).toFixed(7)
+ $('copyNote').textContent=''
  $('coords').value=pin
  $('mapInfo').textContent='Reference only · This location is included in the client link.'
  $('openMap').hidden=false
- $('openMap').href='https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=18&center='+encodeURIComponent(pin)
+ $('openMap').href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin)
  $('map').hidden=false
- const mapUrl='https://maps.google.com/maps?ll='+pin+'&q='+pin+'&t=k&z=18&output=embed'
+ const mapUrl='https://maps.google.com/maps?q='+encodeURIComponent(pin)+'&t=k&z=18&output=embed'
  if($('sat').hidden)$('map').dataset.pending=mapUrl;else $('map').src=mapUrl
  refreshLink()
 }
 $('pinForm').onsubmit=e=>{e.preventDefault();locate($('coords').value.replace(/%2c/ig,','))}
+$('copyCoords').onclick=async()=>{
+ if(!pin)return
+ const value=pin.replace(',',', ')
+ try{await navigator.clipboard.writeText(value);$('copyNote').textContent='Copied'}
+ catch{$('coords').value=value;$('coords').focus();$('coords').select();$('copyNote').textContent='Select Copy'}
+}
 function clearPin(){
+ $('pinCard').hidden=true;$('copyNote').textContent=''
  autoMap=false;manual='';pin='';$('coords').value='';$('map').hidden=$('openMap').hidden=true;$('map').removeAttribute('src');delete $('map').dataset.pending
  $('mapInfo').textContent='Right-click the site in Google Maps to copy its latitude and longitude.'
  refreshLink()

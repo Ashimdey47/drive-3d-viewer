@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 1.4.1</title>
+<title>Orbit • 3D model viewer · 1.5</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -232,6 +232,23 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #stage #earlyImage>*{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain}
 #earlyText{text-align:center;overflow-wrap:anywhere}
 @media(max-width:860px){#early:not([hidden]){padding:72px 10px 62px}}
+#stackPanel{margin:10px 0;padding:9px;background:#101d22;border:1px solid #385458;border-radius:9px}
+.orderHead,.stackLine{display:flex;align-items:center;gap:4px}
+.orderHead{justify-content:space-between;font-size:12px;margin-bottom:6px}
+.orderHead span,#studio #dock #orderMessage{display:block;font-size:11px;color:#abc5c6}
+#orderMessage{margin-top:6px}
+.stackLine{margin:3px 0;padding:2px 4px;background:#1d2c32;border-radius:6px}
+.stackLine:first-child{box-shadow:inset 2px 0 #85e6c6}
+#studio #dock .stackLine button{border:0;background:transparent;padding:3px 5px;min-height:28px;min-width:30px;font-size:17px;line-height:1}
+#studio #dock .stackLine button:disabled{opacity:.23}
+#studio #dock .stackLine button:hover:enabled{background:#34494e}
+#studio #dock .stackLine .grip{display:flex;align-items:center;gap:7px;flex:1;min-width:0;cursor:grab;touch-action:none;user-select:none;text-align:left}
+.stackLine .grip span{color:#91b3b3}
+#studio #dock .stackLine .grip b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 12px/1.4 system-ui;color:#ecf4f3}
+.stackLine.muted .grip{opacity:.5}
+.stackLine.moving{background:#285a50}
+.stackLine.dropBefore{box-shadow:0 -3px #85e6c6}
+.stackLine.dropAfter{box-shadow:0 3px #85e6c6}
 #studio #overlayPicker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 9px;align-items:end;margin:8px 0;padding:9px;border:1px solid #38575a;border-radius:9px;background:#102325}
 #studio #overlayPicker label{display:grid;min-width:0;gap:3px;color:#bed1cf;font-size:11px}
 #studio #overlayPicker label:nth-child(2),#overlayHint{grid-column:1/-1}
@@ -273,6 +290,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </details>
 <details id="layers" open hidden>
 <summary>Survey layers <span id="nLayers"></span></summary>
+<div id="stackPanel" hidden>
+<div class="orderHead"><b>Layer order</b><span>Top layer first</span></div>
+<div id="orderList" role="group" aria-label="Layer order"></div>
+<small id="orderMessage" role="status">Drag a name or use the arrows to move a layer.</small>
+</div>
 <div id="overlayPicker">
 <label>Overlay type<select id="overlayKind" aria-label="Overlay type"></select></label>
 <label>File<select id="overlayFile" aria-label="Overlay file"></select></label>
@@ -401,7 +423,9 @@ function surfaceHit(x,y){
  const ray=new T.Ray(),inv=new T.Matrix4(),box=new T.Box3(),hits=[]
  const a=new T.Vector3(),b=new T.Vector3(),d=new T.Vector3(),pt=new T.Vector3()
  let best=null
- for(const row of activeSurfaces()){
+ for(const row of (project?.manualOrder?drawnRows(project):activeSurfaces())){
+ if(row.base)break
+ if(!row.surface&&!row.photo)continue
  const top=caster.intersectObject(row.group,true)[0]
  if(top){top.point.orbitZ=row.group.position.z;return top}
  }
@@ -487,7 +511,8 @@ $('spacing').onchange=paint
 let legendKey='',priorSurface=''
 function levels(){
  const legend=$('legend')
- const active=activeSurfaces()[0]
+ const front=project?.manualOrder?drawnRows(project).find(r=>r.base||r.surface||r.photo):null
+ const active=front?.base?null:front||activeSurfaces()[0]
  const shade=layer.value==='height'
  const native=model?.userData.raster&&['','map'].includes(layer.value)
  const show=!!model&&(active?!!active.elevation:model.visible&&(shade||native)&&!model.userData.frame)
@@ -728,7 +753,7 @@ resizeViewer.observe(stage);resizeViewer.observe($('dock'))
 let dirty=true
 orbit.addEventListener('change',()=>dirty=true)
 new ResizeObserver(()=>dirty=true).observe(stage)
-renderer.setAnimationLoop(()=>{orbit.update();if(dirty){renderer.render(scene,camera);updateMapGuide();levels();draw();dirty=false}})
+renderer.setAnimationLoop(()=>{orbit.update();if(dirty){renderSurvey();updateMapGuide();levels();draw();dirty=false}})
 $('fit').onclick=fit
 $('spin').onclick=()=>{$('spin').setAttribute('aria-pressed',orbit.autoRotate=!orbit.autoRotate)}
 $('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await $('studio').requestFullscreen()}catch{msg.textContent='Full screen is unavailable in this browser.'}}
@@ -2252,6 +2277,8 @@ $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].
 $('share').onclick=async()=>{
  if(link&&project&&!pdfBack){
  const hash=new URLSearchParams(link.split('#')[1])
+ if(project.manualOrder)hash.set('stack',orderedRows(project).filter(r=>r.file.id).map(r=>r.file.id).join(','))
+ else hash.delete('stack')
  hash.set('layers',project.rows.filter(r=>r.check.checked&&r.file.id).sort((a,b)=>a.order-b.order).map(r=>r.file.id).join(','))
  link=link.split('#')[0]+'#'+hash;history.replaceState(null,'',link)
  }
@@ -2308,6 +2335,8 @@ function disposeProject(){
  project.root.removeFromParent()
  project.root.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})
  }
+ $('orderList').replaceChildren();$('stackPanel').hidden=true
+ $('orderMessage').textContent='Drag a name or use the arrows to move a layer.'
  project=null;$('layers').hidden=true;$('tileCredit').hidden=true;$('layerList').replaceChildren()
  dirty=true
 }
@@ -2360,7 +2389,7 @@ function applySurvey(){
  model.visible=$('modelOn').checked
  fade(model,Number($('modelFade').value)/100)
  $('appearance').value=layer.value
- levels();dirty=true
+ surfaceStack()
 }
 $('modelOn').onchange=$('modelFade').oninput=applySurvey
 $('appearance').onchange=()=>{layer.value=$('appearance').value;layer.onchange();applySurvey()}
@@ -2406,6 +2435,7 @@ function setupPicker(files,baseFile){
  $('layerList').prepend(row.wrap)
  info.textContent='Overlay · '+(f.path||'')+f.name+' · Adjust opacity below.'
  row.run()
+ if(!$('stackPanel').hidden)$('stackPanel').scrollIntoView({block:'nearest'})
  }
 }
 function attachProject(files){
@@ -2419,6 +2449,7 @@ function attachProject(files){
  scene.add(root)
  const ctx=project={root,geo:ref,files,workers:new Set(),rows:[],generation:layerGeneration,code:$('epsg').value}
  ctx.flat=ref.min[2]===0&&ref.max[2]===0&&/^tiff?$/.test(extOf(primary));ctx.sequence=0;ctx.baseTitle=primary?.name||$('title').textContent
+ if(!model.userData.frame&&primary)ctx.base={file:primary,check:$('modelOn'),alpha:$('modelFade'),group:model,order:0,loaded:true,base:true}
  ctx.height=(x,y)=>{ctx.sampler??=terrainSampler(ctx.geo);return ctx.sampler(x,y)}
  $('layers').hidden=false
  $('layers').open=!!items.length
@@ -2432,7 +2463,7 @@ function attachProject(files){
  for(const f of items.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)||a.name.localeCompare(b.name))){
  const row=makeRow(ctx,f)
  if(f.id===primary?.id&&model.userData.prepared){
- row.check.checked=true;row.data=model.userData.prepared;vectors(ctx,row);row.loaded=true;row.note.textContent=row.data.note||''
+ row.order=0;row.check.checked=true;row.data=model.userData.prepared;vectors(ctx,row);row.loaded=true;row.note.textContent=row.data.note||''
  if(row.data.extents){
  const btn=el(row.note,'button','Fit all drawing objects')
  btn.onclick=()=>{
@@ -2450,6 +2481,11 @@ function attachProject(files){
  row.check.checked=true;row.run()
  }
  }
+ if(primary?.restore&&p.get('stack')&&p.get('file')===primary.id){
+ const saved=p.get('stack').split(',')
+ const rank=r=>{const i=saved.indexOf(r.file.id);return i<0?Infinity:i}
+ applyOrder(ctx,orderedRows(ctx).sort((a,b)=>rank(a)-rank(b)))
+ }else syncOrder(ctx)
 }
 
 
@@ -2639,11 +2675,16 @@ function drawContourLabels(svg){
  if(!project)return
  const width=canvas.clientWidth,height=canvas.clientHeight
  const v=new T.Vector3(),used=new Set()
- for(const r of project.rows){
+ let opacity=1
+ for(const r of (project.manualOrder?drawnRows(project):project.rows)){
+ if(project.manualOrder&&(r.surface||r.photo||(r.base&&layerName(r)!=='Point cloud'))){
+ opacity*=1-r.alpha.value/100
+ if(opacity<=0)break
+ }
  if(!r.labelsOn||!r.group.visible||!r.alpha.valueAsNumber||!r.labelPoints?.length)continue
  const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(r.group.matrixWorld)
  const group=document.createElementNS(svg.namespaceURI,'g')
- group.setAttribute('opacity',r.alpha.value/100)
+ group.setAttribute('opacity',opacity*r.alpha.value/100)
  group.setAttribute('style','font:bold 12px system-ui;text-anchor:middle;paint-order:stroke;stroke:#10212d;stroke-width:3;stroke-linejoin:round')
  svg.append(group)
  for(const l of r.labelPoints){
@@ -2698,7 +2739,7 @@ function vectors(ctx,row){
  const labelNames=new Set((row.data.labels||[]).filter(l=>l.contour).map(l=>l.layer))
  row.states??=new Map()
  function enableDrawing(){
- if(!row.check.checked){row.check.checked=true;row.group.visible=true}
+ if(!row.check.checked){row.check.checked=true;row.group.visible=true;row.order=++ctx.sequence;surfaceStack()}
  dirty=true
  }
  row.labelPoints=[];row.quick?.remove();let sync=()=>{}
@@ -2996,8 +3037,124 @@ async function cloudOverlay(ctx,row,f,signal){
  size.type='range';size.min=1;size.max=10;size.value=4
  size.oninput=()=>{row.group.children.forEach(o=>o.material.size=+size.value);dirty=true}
 }
+// The stack is listed front to back. The original survey stays the coordinate reference.
+function orderedRows(ctx){
+ return [...ctx.rows,...(ctx.base?[ctx.base]:[])].filter(r=>r.check.checked).sort((a,b)=>b.order-a.order)
+}
+function drawnRows(ctx){
+ return orderedRows(ctx).filter(r=>r.group.visible&&+r.alpha.value>0&&(r.loaded||r.group.children.length))
+}
+function renderSurvey(){
+ const ctx=project
+ if(!ctx?.manualOrder||!model||draft)return renderer.render(scene,camera)
+ const stack=drawnRows(ctx).reverse()
+ const saved=[model,...ctx.rows.map(r=>r.group)].map(o=>[o,o.visible])
+ const auto=renderer.autoClear
+ try{
+ renderer.autoClear=false
+ renderer.state.buffers.depth.setMask(true)
+ renderer.clear()
+ for(const [o] of saved)o.visible=false
+ for(const r of stack){
+ // Clear depth between layers only. Each model still occludes its own hidden faces.
+ renderer.state.buffers.depth.setMask(true)
+ renderer.clearDepth()
+ r.group.visible=true
+ renderer.render(scene,camera)
+ r.group.visible=false
+ }
+ }finally{
+ for(const [o,visible] of saved)o.visible=visible
+ renderer.autoClear=auto
+ }
+}
+function syncOrder(ctx){
+ if(!ctx||ctx!==project)return
+ const all=orderedRows(ctx),list=$('orderList')
+ $('stackPanel').hidden=all.length<2
+ for(const child of [...list.children])if(!all.some(r=>r.line===child))child.remove()
+ all.forEach((r,i)=>{
+ if(!r.line){
+ const line=r.line=document.createElement('div');line.className='stackLine'
+ const name=r.file.name
+ const grip=el(line,'button');grip.type='button';grip.className='grip'
+ grip.title='Drag to reorder '+name
+ grip.setAttribute('aria-label','Reorder '+name)
+ grip.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown')
+ el(grip,'span','⠿')
+ el(grip,'b',name)
+ const move=(delta)=>{const rows=orderedRows(ctx);shiftLayer(ctx,r,rows.indexOf(r)+delta)}
+ grip.onkeydown=e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();move(e.key==='ArrowUp'?-1:1)}}
+ for(const [delta,label,icon] of [[-1,'up','↑'],[1,'down','↓']]){
+ const btn=el(line,'button',icon);btn.type='button'
+ btn.title='Move '+name+' '+label;btn.setAttribute('aria-label',btn.title)
+ btn.onclick=()=>move(delta)
+ }
+ grip.onpointerdown=e=>{
+ if(e.button!==0||!e.isPrimary)return
+ e.preventDefault()
+ const id=e.pointerId
+ grip.setPointerCapture(id)
+ const dock=$('dockBody')
+ let y=e.clientY,frame=0,slot=orderedRows(ctx).indexOf(r)
+ line.classList.add('moving')
+ const track=()=>{
+ if(!grip.hasPointerCapture(id))return
+ const rect=dock.getBoundingClientRect()
+ if(y<rect.top+24)dock.scrollTop-=6
+ if(y>rect.bottom-24)dock.scrollTop+=6
+ const lines=[...list.children]
+ const target=lines.reduce((best,l,i)=>{
+ const b=l.getBoundingClientRect(),d=Math.abs(y-(b.top+b.bottom)/2)
+ return d<best.d?{d,i}:best
+ },{d:Infinity})
+ slot=target.i
+ lines.forEach((l,i)=>{l.classList.toggle('dropBefore',i===slot&&slot<lines.indexOf(line));l.classList.toggle('dropAfter',i===slot&&slot>lines.indexOf(line))})
+ }
+ const scroll=()=>{track();if(grip.hasPointerCapture(id))frame=requestAnimationFrame(scroll)}
+ const end=ev=>{
+ if(ev.pointerId!==id)return
+ cancelAnimationFrame(frame)
+ grip.onpointermove=grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=null
+ if(ev.type==='pointerup'){y=ev.clientY;track()}
+ for(const l of list.children)l.classList.remove('moving','dropBefore','dropAfter')
+ if(grip.hasPointerCapture(id))grip.releasePointerCapture(id)
+ if(ev.type==='pointerup')shiftLayer(ctx,r,slot)
+ }
+ grip.onpointermove=ev=>{if(ev.pointerId===id)y=ev.clientY}
+ grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=end
+ scroll()
+ }
+ }
+ const line=r.line
+ line.children[1].disabled=i===0;line.children[2].disabled=i===all.length-1
+ line.classList.toggle('muted',!+r.alpha.value)
+ if(list.children[i]!==line)list.insertBefore(line,list.children[i]||null)
+ })
+}
+function shiftLayer(ctx,row,slot){
+ if(project!==ctx)return
+ const rows=orderedRows(ctx),from=rows.indexOf(row)
+ if(from<0||slot<0||slot>=rows.length||from===slot)return
+ rows.splice(from,1);rows.splice(slot,0,row)
+ applyOrder(ctx,rows)
+ row.line.scrollIntoView({block:'nearest'})
+ $('orderMessage').textContent=row.file.name+' moved to position '+(slot+1)+' of '+rows.length
+}
+function applyOrder(ctx,rows){
+ ctx.manualOrder=true
+ for(const row of rows.slice().reverse()){
+ row.order=++ctx.sequence
+ if(row.wrap)$('layerList').prepend(row.wrap)
+ }
+ surfaceStack()
+}
 function layerName(row){return outputType(row.file)||row.file.name}
 function visibleLayer(ctx){
+ if(ctx.manualOrder){
+ const top=drawnRows(ctx).find(r=>r.loaded)
+ return top?.base?null:top
+ }
  return ctx.rows.filter(r=>r.order&&r.loaded&&r.check.checked&&r.group.visible&&+r.alpha.value>0).sort((a,b)=>b.order-a.order)[0]
 }
 function layerHeading(ctx){
@@ -3047,7 +3204,7 @@ function activeSurfaces(){
  return (project?.rows||[]).filter(r=>r.surface&&r.group.visible&&+r.alpha.value>0).sort((a,b)=>b.order-a.order)
 }
 function surfaceStack(){
- layerHeading(project);layerMeter(project)
+ syncOrder(project);layerHeading(project);layerMeter(project)
  const rows=activeSurfaces()
  const flat=project?.flat
  if(flat&&rows.length&&project.ground==null)project.ground=rows[0].floor
@@ -3118,7 +3275,7 @@ function makeRow(ctx,f,custom){
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
   }catch(e){if(e.name!=='AbortError')error=layerName(row)+' · '+e.message
  row.transfer?.abort();check.checked=false;group.visible=false;status.textContent=e.name==='AbortError'?'Stopped · tick to retry':'Could not show · '+e.message;dirty=true}
- finally{row.busy=false;finishLayer(ctx,row,error)}
+ finally{row.busy=false;syncOrder(ctx);finishLayer(ctx,row,error)}
  }
  check.onchange=row.run;return row
 }
@@ -3316,7 +3473,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearFilter;texture.needsUpdate=true
  const z=ctx.staging?0:min[2]-Math.max(.5,(max[2]-min[2])*.015)
  const plane=quad(ctx,texture,[[left,top],[right,top],[left,bottom],[right,bottom]].map(p=>convert(...p)),z)
- row.group.add(plane)
+ row.photo=true;row.group.add(plane)
  row.status.textContent='Orthomosaic · '+w+' × '+h+(detail?' HD':' preview');row.plan?.()
  if(ctx.staging)return
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Drape over survey')

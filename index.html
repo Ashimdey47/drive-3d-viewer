@@ -203,6 +203,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio #dock #outputs [data-type="PDF"][aria-expanded=true]{border-color:#75e1bc;background:#163b35}
 #pdfList:not([hidden]){border-left:2px solid #75e1bc;padding-left:7px;margin-bottom:9px}
 #pdfList button::before{content:'PDF';color:#98eacb;margin-right:9px;font-size:10px;letter-spacing:.5px}
+#stage #label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:none;letter-spacing:.04em;font-size:13px}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
@@ -902,17 +903,19 @@ function parseFolder(s){
  if(!id)throw Error('Paste a Google Drive folder URL containing /folders/, not a file link.')
  return {id,resourceKey:u.searchParams.get('resourcekey')||''}
 }
+const projectNames=new WeakMap()
+function projectTitle(){return projectNames.get(currentFolder)||'Google Drive'}
 async function drive(folder){
  if(!window.driveBrowserKey)throw Error('Drive key missing')
  const list=[],seen=new Set(),queue=[{...folder,path:''}]
  async function request(file,params,range){
- const url=new URL('https://www.googleapis.com/'+(params.q?'':'download/')+'drive/v3/files'+(params.q?'':'/'+encodeURIComponent(file.id)))
+ const url=new URL('https://www.googleapis.com/'+(params.alt==='media'?'download/':'')+'drive/v3/files'+(params.q?'':'/'+encodeURIComponent(file.id)))
  url.search=new URLSearchParams({...params,key:window.driveBrowserKey})
  const headers=file.resourceKey?{'X-Goog-Drive-Resource-Keys':file.id+'/'+file.resourceKey}:{}
  if(range)headers.Range=range
  let r
  try{r=await fetch(url,{headers})}catch{}
- if(!params.q&&(!r||r.status===404||r.status===400)){
+ if(params.alt==='media'&&(!r||r.status===404||r.status===400)){
  url.pathname=url.pathname.replace('/download/','/')
  try{r=await fetch(url,{headers})}catch{}
  }
@@ -920,6 +923,8 @@ async function drive(folder){
  if(!r.ok)throw Error('Drive '+r.status+' · Check shared access and download permissions for '+(file.name||'folder'))
  return r
  }
+ const lookup=request(folder,{fields:'name',supportsAllDrives:true})
+ .then(r=>r.json()).then(data=>{if(data.name)projectNames.set(folder,data.name)}).catch(()=>{})
  async function visit(parent){
  let pageToken=''
  do{
@@ -973,6 +978,7 @@ async function drive(folder){
  msg.textContent='Scanning Drive · '+seen.size+' folders · '+list.length+' files'
  await Promise.all(batch.map(visit))
  }
+ await lookup
  return list
 }
 function textureKey(path){
@@ -1197,7 +1203,7 @@ async function build(files){
  const models=files.filter(f=>/\.(obj|glb|gltf|stl|ply|fbx|3ds)$/i.test(f.name))
  if(models.length!==1)throw Error('Select one model (OBJ, GLB, glTF, STL, PLY, FBX or 3DS) with its companion files.')
  if(!/\.obj$/i.test(models[0].name))targetFiles(files.filter(f=>f===models[0]||(/\.(gltf|glb|fbx|3ds)$/i.test(models[0].name)&&/\.(png|jpe?g|webp|bin)$/i.test(f.name))))
- if(!/\.obj$/i.test(models[0].name))return other(models[0],files,files[0].local?'LOCAL PREVIEW':'GOOGLE DRIVE')
+ if(!/\.obj$/i.test(models[0].name))return other(models[0],files,files[0].local?'LOCAL PREVIEW':projectTitle())
  const one=ext=>{
  const matches=files.filter(f=>base(f.name).endsWith(ext))
  if(matches.length!==1)throw Error('Select exactly one '+ext+' file together with the other model files.')
@@ -1250,7 +1256,7 @@ async function build(files){
  if(failed){textureWarning='A texture could not be decoded. Showing available geometry.';group.traverse(o=>{for(const m of [].concat(o.material||[]))if(m.map&&!m.map.image)m.map=null})}
  group.traverse(o=>{for(const m of [].concat(o.material||[]))m.side=T.DoubleSide})
  updateMeter(97,'Preparing materials…')
- show(group,obj.name,files[0].local?'LOCAL PREVIEW':'GOOGLE DRIVE')
+ show(group,obj.name,files[0].local?'LOCAL PREVIEW':projectTitle())
  }finally{await job;dropDraft();if(model)model.visible=true;urls.forEach(url=>URL.revokeObjectURL(url))}
 }
 
@@ -1393,7 +1399,7 @@ async function listModels(local,initial=false){
  try{
  currentFolder=local?null:parseFolder($('folder').value.trim())
  start=populate(local||await drive(currentFolder),initial)
- if(!start&&initial){$('label').textContent='GOOGLE DRIVE';$('title').textContent='Choose an output in Files'}
+ if(!start&&(initial||(!model&&currentFolder))){$('label').textContent=projectTitle();$('title').textContent='Choose an output in Files'}
  }catch(e){msg.textContent=e.message;if(!model)$('title').textContent='Unable to list models'}
  finally{busyUI(false)}
  if(start)await load(initial)
@@ -1412,7 +1418,7 @@ function framed(file,group,geo,placeholder=false){
  const size=geo.max.map((x,i)=>Math.max(.01,x-geo.min[i]))
  root.userData.frame=new T.Box3().setFromCenterAndSize(new T.Vector3(),new T.Vector3(size[0],size[2],size[1]))
  }
- show(root,file.name,outputType(file))
+ show(root,file.name,currentFolder?projectTitle():outputType(file))
 }
 function lasProjection(v){
  const codes=new Set(),decoder=new TextDecoder()
@@ -2465,7 +2471,7 @@ $('jumpLayers').onclick=()=>reveal('layers')
 const p=new URLSearchParams(location.hash.slice(1))
 if(p.get('pin')){locate(p.get('pin'));toggleMap(true)}
 if(p.get('id')){
- $('label').textContent='GOOGLE DRIVE'
+ $('label').textContent='Loading project…'
  $('title').textContent='Loading model…'
  $('folder').value='https://drive.google.com/drive/folders/'+encodeURIComponent(p.get('id'))+'?resourcekey='+encodeURIComponent(p.get('resourceKey')||'')
  listModels(null,true)

@@ -186,7 +186,14 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #docBar button,#docBar input{font-size:12px;background:#23333b;color:white;padding:6px 9px;border-color:#486169;border-radius:6px}
 #docBar input{flex:none;width:57px}
 #paper{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#11191c;border-radius:10px;padding:8px;text-align:center}
-#paper canvas{display:block;margin:auto;max-width:none;box-shadow:0 3px 14px #0008}
+#imageList{display:grid;gap:4px;max-height:190px;overflow:auto}
+#imageList button,#fileRows button{overflow-wrap:anywhere;text-align:left}
+#outputs [data-type="Images"]::before{content:'▸';font-size:15px}
+#outputs [data-type="Images"][aria-expanded=true]::before{content:'▾'}
+#studio #dock #outputs [data-type="Images"][aria-expanded=true]{border-color:#75e1bc;background:#163b35}
+#imageList:not([hidden]){border-left:2px solid #75e1bc;padding-left:7px;margin-bottom:9px}
+#imageList button::before{content:attr(data-format);color:#98eacb;margin-right:9px;font-size:10px;letter-spacing:.5px}
+#paper img,#paper canvas{display:block;margin:auto;max-width:none;box-shadow:0 3px 14px #0008}
 #pdfList{display:grid;gap:4px;max-height:190px;overflow:auto}
 #pdfList button,#fileRows button{overflow-wrap:anywhere;text-align:left}
 @media(max-width:860px) and (min-height:541px){#studio #workspace:has(#dock:not([hidden])) #docView{right:10px;bottom:calc(39% + 64px)}#studio #workspace:has(#dock.wide:not([hidden])) #docView{bottom:calc(65% + 64px)}}
@@ -220,7 +227,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="dockHead"><b>Project</b><button id="widen" aria-pressed="false">Expand panel</button><button id="hideDock" aria-label="Close project panel">×</button></div>
 <div id="dockBody">
 <details id="sources" open><summary>Open an output</summary><form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">Scan folder</button></form>
-<p id="outputHint">Scan a Drive folder or choose local files to see available outputs.</p><div id="outputs"></div><div id="pdfList" hidden></div><div id="chooser" hidden><label>Selected file<select id="modelPick" aria-label="Selected file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Open file</button></div>
+<p id="outputHint">Scan a Drive folder or choose local files to see available outputs.</p><div id="outputs"></div><div id="pdfList" hidden></div><div id="imageList" hidden></div><div id="chooser" hidden><label>Selected file<select id="modelPick" aria-label="Selected file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Open file</button></div>
 
 <button id="local">Preview local files</button>
 <details id="inventory" hidden><summary id="fileCount">Project files</summary><input id="filterFiles" type="search" placeholder="Find a file or folder" aria-label="Find a project file"><div id="fileRows"></div></details>
@@ -1281,7 +1288,7 @@ function renderFiles(){
  const frag=document.createDocumentFragment()
  let count=0
  for(const f of inventory){
- if(outputType(f)==='PDF')continue
+ if(docLists[outputType(f)])continue
  const path=(f.path||'')+f.name
  if(!path.toLowerCase().includes(term))continue
  const line=document.createElement('div')
@@ -1292,13 +1299,15 @@ function renderFiles(){
  }
  if(!count)frag.append('No matching files')
  rows.append(frag)
- const other=inventory.filter(f=>outputType(f)!=='PDF').length
+ const other=inventory.filter(f=>!docLists[outputType(f)]).length
  $('fileCount').textContent=(other===inventory.length?'Project files':'Other project files')+' · '+count+(term?' of '+other:'')
  $('inventory').hidden=!other
 }
 $('filterFiles').oninput=renderFiles
-const categories=['PDF','3D model','DSM','DTM','Point cloud','Orthomosaic','KML / KMZ','Shapefile','CAD drawing','GeoJSON','Survey CSV','GeoTIFF']
+const categories=['PDF','Images','3D model','DSM','DTM','Point cloud','Orthomosaic','KML / KMZ','Shapefile','CAD drawing','GeoJSON','Survey CSV','GeoTIFF']
+const docLists={PDF:'pdfList',Images:'imageList'}
 function outputType(f){
+ if(/\.(png|jpe?g)$/i.test(f.name)||/^image\/(jpeg|png)$/i.test(f.mimeType||''))return 'Images'
  if(/\.pdf$/i.test(f.name)||f.mimeType==='application/pdf')return 'PDF'
  const e=extOf(f),s=(f.path||'')+f.name
  if(['las','xyz','pcd','pts','ply'].includes(e))return 'Point cloud'
@@ -1307,13 +1316,15 @@ function outputType(f){
  return ({kml:'KML / KMZ',kmz:'KML / KMZ',shp:'Shapefile',zip:'Shapefile',dwg:'CAD drawing',dxf:'CAD drawing',geojson:'GeoJSON',csv:'Survey CSV'})[e]
 }
 let selectedType='',primary=null
-function pdfFolder(open){
- const b=$('outputs').querySelector('[data-type="PDF"]')
- $('pdfList').hidden=!open
- if(b)b.setAttribute('aria-expanded',String(open))
+function pdfFolder(open,type='PDF'){
+ for(const [key,id] of Object.entries(docLists)){
+ $(id).hidden=!(open&&key===type)
+ $('outputs').querySelector('[data-type="'+key+'"]')?.setAttribute('aria-expanded',String(!$(id).hidden))
+ }
+ const b=$('outputs').querySelector('[data-type="'+type+'"]')
  if(open){
  $('inventory').open=false
- $('pdfList').scrollTop=0
+ $(docLists[type]).scrollTop=0
  const body=$('dockBody')
  if(b)body.scrollTop+=b.getBoundingClientRect().top-body.getBoundingClientRect().top-6
  }
@@ -1321,14 +1332,14 @@ function pdfFolder(open){
 function chooseType(type,wanted='',initial=false){
  pdfFolder(false)
  if(busy&&!initial)return
- if(pdfBack&&type!=='PDF')closeDocument()
+ if(pdfBack&&!docLists[type])closeDocument()
  selectedType=type
  for(const b of $('outputs').children)b.setAttribute('aria-pressed',String(b.dataset.type===type))
  const list=inventory.filter(f=>outputType(f)===type||(type==='3D model'&&extOf(f)==='ply'))
  pick.replaceChildren(new Option('Choose a file…',''))
  for(const f of list)pick.add(new Option((f.path||'')+f.name+' · '+(f.size/1e6).toFixed(1)+' MB',f.id))
  pick.value=wanted||(list.length===1?list[0].id:'')
- $('chooser').hidden=type==='PDF'
+ $('chooser').hidden=!!docLists[type]
  materialOptions(initial?p.get('mtl'):null)
  if(!initial){
  if(!pick.value){msg.textContent='Choose the '+type+' file to open.';pick.focus();pick.scrollIntoView({block:'nearest'})}
@@ -1340,11 +1351,13 @@ function populate(files,initial){
  inventory=files
  $('filterFiles').value='';renderFiles()
  const out=$('outputs');out.replaceChildren()
- $('pdfList').replaceChildren();pdfFolder(false)
- const docs=files.filter(x=>outputType(x)==='PDF').sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+ $('pdfList').replaceChildren();$('imageList').replaceChildren();pdfFolder(false)
+ for(const type of Object.keys(docLists)){
+ const docs=files.filter(x=>outputType(x)===type).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
  for(const f of docs){
  const duplicate=docs.some(x=>x!==f&&x.name===f.name)
- const b=el($('pdfList'),'button',(duplicate?(f.path||''):'')+f.name);b.type='button';b.title=(f.path||'')+f.name;b.onclick=()=>chooseType('PDF',f.id)
+ const b=el($(docLists[type]),'button',(duplicate?(f.path||''):'')+f.name);b.type='button';b.title=(f.path||'')+f.name;b.dataset.format=extOf(f).toUpperCase();b.setAttribute('aria-label',b.textContent);b.onclick=()=>chooseType(type,f.id)
+ }
  }
  const wanted=initial?files.find(f=>f.id===p.get('file')):null
  const found=categories.filter(t=>files.some(f=>outputType(f)===t))
@@ -1352,12 +1365,12 @@ function populate(files,initial){
  const count=files.filter(f=>outputType(f)===type||(type==='3D model'&&extOf(f)==='ply')).length
  if(!count)continue
  const b=el(out,'button',type);b.type='button';b.dataset.type=type;el(b,'span',String(count));b.setAttribute('aria-label',type);b.onclick=()=>chooseType(type)
- if(type==='PDF'){
- b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls','pdfList')
- b.onclick=()=>pdfFolder($('pdfList').hidden)
+ if(docLists[type]){
+ b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls',docLists[type])
+ b.onclick=()=>pdfFolder($(docLists[type]).hidden,type)
  }
  }
- if(!found.length)throw Error('No supported outputs found. Use PDF, OBJ, GeoTIFF, LAS, PLY, XYZ, PCD, KML, SHP or CAD files.')
+ if(!found.length)throw Error('No supported outputs found. Use PDF, PNG, JPG, OBJ, GeoTIFF, LAS, PLY, XYZ, PCD, KML, SHP or CAD files.')
  $('outputHint').textContent='Choose an output. Only your selection and its supporting files will load.'
  msg.textContent='Select an output to open it.'
  if(wanted&&outputType(wanted)){
@@ -1373,7 +1386,7 @@ async function listModels(local,initial=false){
  if(!initial)forget()
  $('chooser').hidden=true
  $('inventory').hidden=true
- $('outputs').replaceChildren();$('pdfList').replaceChildren()
+ $('outputs').replaceChildren();$('pdfList').replaceChildren();$('imageList').replaceChildren()
  pick.replaceChildren()
  busyUI(true);msg.textContent=local?'Checking files…':'Listing files in Google Drive…'
  let start=false
@@ -1572,7 +1585,13 @@ async function independent(file){
 }
 
 let pdfDoc=null,pdfJob=null,pdfRender=null,pdfPage=1,pdfZoom=1,pdfSerial=0,pdfBack=null,pdfTimer
+let photoView=null,photoUrl=''
+function clearPhoto(){
+ if(photoUrl)URL.revokeObjectURL(photoUrl)
+ photoView=null;photoUrl=''
+}
 function closeDocument(){
+ clearPhoto()
  if(!pdfBack)return
  ++pdfSerial;clearTimeout(pdfTimer)
  pdfRender?.cancel();pdfRender=null
@@ -1593,6 +1612,16 @@ function closeDocument(){
  }
 }
 async function showPage(page,zoom=pdfZoom){
+ if(photoView){
+ const area=$('paper'),img=photoView
+ const scale=Math.max(.00001,Math.min((area.clientWidth-24)/img.naturalWidth,(area.clientHeight-24)/img.naturalHeight))*zoom
+ img.width=Math.round(img.naturalWidth*scale);img.height=Math.round(img.naturalHeight*scale)
+ if(img.parentNode!==area)area.replaceChildren(img)
+ area.scrollLeft=(area.scrollWidth-area.clientWidth)/2
+ area.scrollTop=(area.scrollHeight-area.clientHeight)/2
+ pdfZoom=zoom;$('pdfZoom').textContent=Math.round(zoom*100)+'%'
+ return
+ }
  if(!pdfDoc)return
  const serial=++pdfSerial
  pdfRender?.cancel()
@@ -1628,9 +1657,13 @@ $('pdfFull').onclick=()=>$('full').click()
 $('pdfClose').onclick=()=>closeDocument()
 new ResizeObserver(()=>{
  clearTimeout(pdfTimer)
- if(pdfDoc&&!busy)pdfTimer=setTimeout(()=>pageAction(pdfPage),150)
+ if((pdfDoc||photoView)&&!busy)pdfTimer=setTimeout(()=>pageAction(pdfPage),150)
 }).observe($('paper'))
 async function openDocument(file,folder){
+ clearPhoto()
+ const photo=outputType(file)==='Images',kind=photo?'Image':'PDF'
+ for(const id of ['pageNumber','pageCount','prevPage','nextPage'])$(id).hidden=photo
+ $('pdfClose').textContent=photo?'Close image':'Close PDF'
  if(!pdfBack)pdfBack={link,url:location.href,message:model?'Survey view restored.':'Choose another output in Files.',file:primary,mat:link?new URL(link).hash.slice(1):''}
  if(pdfBack.mat?.includes('='))pdfBack.mat=new URLSearchParams(pdfBack.mat).get('mtl')
  const serial=++pdfSerial
@@ -1638,10 +1671,19 @@ async function openDocument(file,folder){
  busyUI(true);beginMeter();targetFiles([file])
  $('share').disabled=true;link=null
  $('studio').classList.add('reading');$('docView').hidden=false
- $('docTitle').textContent=file.name;$('paper').textContent='Opening PDF…'
+ $('docTitle').textContent=file.name;$('paper').textContent='Opening '+kind+'…'
  $('pdfClose').disabled=true
  msg.textContent='Opening '+file.name
  try{
+ if(photo){
+ const blob=await file.read()
+ if(serial!==pdfSerial)return
+ const img=new Image();img.alt=file.name
+ img.src=photoUrl=URL.createObjectURL(blob)
+ await img.decode()
+ if(serial!==pdfSerial)return
+ photoView=img
+ }else{
  const path=cdn+'pdfjs-dist@4.10.38/'
  const [lib,blob]=await Promise.all([import(path+'build/pdf.min.mjs'),file.read()])
  lib.GlobalWorkerOptions.workerSrc=path+'build/pdf.worker.min.mjs'
@@ -1650,13 +1692,14 @@ async function openDocument(file,folder){
  pdfDoc=await pdfJob.promise
  if(serial!==pdfSerial)return
  $('pageNumber').max=pdfDoc.numPages
+ }
  await showPage(1,1)
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id}):null
  if(link)history.replaceState(null,'',link)
  $('share').disabled=!link
- updateMeter(100,'PDF ready')
- msg.textContent=folder?'PDF ready. Anyone with this link can access the source file.':'Local PDF preview.'
- }catch(e){$('loading').hidden=true;msg.textContent=e.message;$('paper').textContent=e.name==='PasswordException'?'Password-protected PDF. Use an unlocked copy.':'PDF unavailable. '+e.message}
+ updateMeter(100,kind+' ready')
+ msg.textContent=folder?kind+' ready. Anyone with this link can access the source file.':'Local '+kind+' preview.'
+ }catch(e){$('loading').hidden=true;msg.textContent=e.message;$('paper').textContent=e.name==='PasswordException'?'Password-protected PDF. Use an unlocked copy.':kind+' unavailable. '+e.message}
  finally{busyUI(false);$('pdfClose').disabled=false}
 }
 
@@ -1673,7 +1716,7 @@ openModel.onclick=()=>load(false)
 async function load(initial=false){
  if(busy||openModel.disabled)return
  const {file,files,material}=selection(),folder=currentFolder
- if(outputType(file)==='PDF')return openDocument(file,folder)
+ if(docLists[outputType(file)])return openDocument(file,folder)
  busyUI(true)
  fullSources.clear();beginMeter();header='';textureWarning=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
@@ -1715,7 +1758,7 @@ async function load(initial=false){
  finally{busyUI(false)}
 }
 $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
-$('folder').oninput=()=>{closeDocument();forget();$('pdfList').replaceChildren();$('chooser').hidden=true;inventory=[];renderFiles();$('outputs').replaceChildren();currentFolder=null}
+$('folder').oninput=()=>{closeDocument();forget();$('pdfList').replaceChildren();$('imageList').replaceChildren();$('chooser').hidden=true;inventory=[];renderFiles();$('outputs').replaceChildren();currentFolder=null}
 $('local').onclick=()=>$('files').click()
 $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
 $('share').onclick=async()=>{

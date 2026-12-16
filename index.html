@@ -43,29 +43,77 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #layers .cadCard details .aciGrid button{padding:0;border:0;border-radius:2px}
 #layers .cadCard>details>summary{white-space:nowrap}
 #layers .cadQuick label{gap:4px}
+#studio{display:flex;flex-direction:column;width:100%;height:100vh;height:100dvh;background:#f0f4f2;padding:0 12px;overflow:hidden}
+#studio [hidden]{display:none!important}
+#studio header{width:100%;margin:0;padding:9px 2px;gap:6px;justify-content:flex-start;flex-wrap:wrap}
+#studio header strong{margin-right:12px}
+#studio header button,#dockHead button,#sources button{font-size:12px;padding:7px 10px;border-radius:7px}
+#studio #share{margin-left:auto;background:#126553;color:white}
+#workspace,#workspace.split{display:flex;flex:1;min-height:0;gap:10px}
+#stage{flex:1;min-width:0;height:100%;min-height:0;border-radius:14px;container-type:inline-size}
+#dock{display:flex;flex-direction:column;width:clamp(365px,32vw,490px);min-width:0;border:1px solid #c8d8d3;border-radius:13px;background:white;overflow:hidden}
+#dock.wide{width:min(62vw,1110px)}
+#dockHead{display:flex;align-items:center;gap:5px;padding:7px 10px;border-bottom:1px solid #dce6e2;background:#f8faf9}
+#dockHead b{margin-right:auto;font-size:14px}
+#dockHead button{padding:4px 8px}
+#dockBody{overflow:auto;overscroll-behavior:contain;flex:1;scrollbar-width:thin;font-size:13px}
+#dockBody>details,#dockBody>#sat{margin:0;border:0;border-radius:0;border-bottom:1px solid #d8e2de;padding:10px 12px;background:white}
+#dockBody>details>summary{font-size:13px;font-weight:650;color:#154b40;cursor:pointer}
+#dockBody>details[open]>summary{margin-bottom:9px}
+#sources form{margin:0;gap:5px;flex-wrap:nowrap}
+#sources input,#sources select,#sources button{font-size:12px;padding:7px;border-radius:6px}
+#sources #folder{flex:1;min-width:0}
+#sources #chooser{padding:7px;gap:6px;margin:7px 0}
+#sources #chooser label{font-size:12px;flex-basis:175px}
+#sources #local{margin-top:6px}
+#inventory{margin:7px 0 0;padding:0}
+#filterFiles{width:100%;margin:6px 0}
+#fileRows{max-height:32vh;overflow:auto}
+#fileRows>div{display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid #e4ebe7;font-size:11px;overflow-wrap:anywhere}
+#fileRows small{margin-left:auto;white-space:nowrap;color:#42685e;font-size:10px}
+#dock #panel{position:static;width:100%;max-height:none;overflow:visible;color:white;padding:6px 10px}
+#swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:5px}
+#swatches>div{min-width:0;font-size:12px}
+#swatches button{font-size:11px;padding:5px}
+#dock #layerList{grid-template-columns:minmax(0,1fr)}
+#dock .layerRow{min-width:0;gap:5px}
+#dock .layerRow details{min-width:0;overflow-wrap:anywhere}
+#dock .layerTop{gap:5px}
+#dock .cadList{max-height:none}
+#dock #map{min-height:320px}
+#dock #pinForm{flex-wrap:nowrap}
+#statusBar{display:flex;align-items:center;gap:10px;padding:5px 2px;font-size:12px;min-height:31px}
+#statusBar #msg{margin:0;min-height:0;overflow:auto;max-height:48px;overflow-wrap:anywhere}
+#statusBar #loading:not([hidden]){margin:0;flex:1;min-width:30%;font-size:11px}
+#stage #tools{top:12px;right:12px;left:auto}
+#stage #tools select{max-width:175px}
+#stage aside{max-width:38%}
+@container(max-width:780px){#stage #tools{top:67px;left:7px;right:7px;justify-content:center}#stage #tools select{max-width:48%;min-width:0}#stage aside{max-width:95%}#stage #cursor{top:111px}#stage nav{gap:4px;left:8px;right:8px;justify-content:center}#stage nav button{font-size:12px;padding:7px}}
+@media(max-width:900px){#studio{padding:0 5px}#studio header{gap:4px;padding:5px 0}#studio header strong{font-size:17px;margin-right:3px}#studio header button{padding:5px 6px;font-size:11px}#workspace,#workspace.split{flex-direction:column;gap:5px}#dock,#dock.wide{width:100%;height:40%;flex:none}#dock.wide{height:58%}#statusBar{display:block;font-size:11px}#statusBar #msg{max-height:32px}#dockHead{padding:3px 7px}#stage #legend{max-height:56%;overflow:auto}#stage #measure{bottom:45px}}
+@media(max-height:560px) and (orientation:landscape){#workspace,#workspace.split{flex-direction:row}#dock,#dock.wide{width:44%;height:100%}#stage aside{display:none}#stage #tools{top:5px}#stage #cursor{top:45px}}
 </style>
-<header><strong><span>◈</span> Orbit</strong><button id="jumpLayers" hidden>Layers</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
-<main>
-<form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">List models</button></form>
-<div id="chooser" hidden><label>Model file<select id="modelPick" aria-label="Model file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Load model →</button></div>
-<p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
-<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div><div id="workspace"><section id="stage"><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
+<main id="studio">
+<header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
+<button id="dockToggle" aria-expanded="true" aria-controls="dock">Hide panel</button></header>
+<div id="workspace"><section id="stage"><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
 <div id="tools">
 <select id="tool" aria-label="Measure"><option value="">Navigate / Measure</option><option value="xyz">XYZ coordinates</option><option value="distance">Distance</option><option value="area">Plan area</option><option value="angle">Angle</option></select>
 <select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">DSM · Elevation</option></select>
-<button id="materials">Materials</button></div>
+</div>
 <svg id="marks" width="100%" height="100%"></svg>
-<div id="panel" hidden><button id="closePanel" aria-label="Close materials">×</button><b>Materials</b><div id="swatches"></div></div>
 <div id="measure" hidden><div id="result" role="status"></div>
 <label>Source unit <select id="unit"><option value="u">Model unit</option><option value="m" selected>Metre</option><option value="ft">Foot</option><option value="cm">Centimetre</option><option value="mm">Millimetre</option></select></label>
 <select id="axis" aria-label="Vertical axis in viewer"><option value="y">Y up</option><option value="z">Z up</option></select>
-<button id="undo">Undo</button><button id="clear">Clear</button></div><nav><button id="fit">Reset</button><button id="spin" aria-pressed="false">Auto rotate</button><button id="full">Full screen</button></nav></section><div id="sat" hidden>
-<div class="bar"><b>Google Satellite</b><button id="closeMap" aria-label="Close satellite map">×</button></div>
-<div hidden id="gis"><b>OBJ centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
-<p id="mapInfo">Right-click the site in Google Maps to copy its latitude and longitude.</p>
-<iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-<div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open Google Maps ↗</a><button id="clearPin">Clear location</button></div>
-</div></div>
+<button id="undo">Undo</button><button id="clear">Clear</button></div><nav><button id="fit">Reset</button><button id="spin" aria-pressed="false">Auto rotate</button><button id="full">Full screen</button></nav></section>
+<div id="dock" role="region" aria-label="Project panel">
+<div id="dockHead"><b>Project</b><button id="widen" aria-pressed="false">Expand panel</button><button id="hideDock" aria-label="Close project panel">×</button></div>
+<div id="dockBody">
+<details id="sources" open><summary>Files &amp; model</summary><form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">List models</button></form>
+<div id="chooser" hidden><label>Model file<select id="modelPick" aria-label="Model file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Load model →</button></div>
+
+<button id="local">Preview local files</button>
+<details id="inventory" hidden><summary id="fileCount">Project files</summary><input id="filterFiles" type="search" placeholder="Find a file or folder" aria-label="Find a project file"><div id="fileRows"></div></details>
+</details>
 <details id="layers" open hidden>
 <summary>Survey layers <span id="nLayers"></span></summary>
 <div class="layerTop"><label><input type="checkbox" id="modelOn" checked> 3D survey</label><input type="range" id="modelFade" min="0" max="100" value="100" aria-label="Survey opacity">
@@ -77,9 +125,23 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <p>Uses Google Maps Platform Map Tiles API. Tile requests can incur charges. Use a browser key restricted to Map Tiles API and this website. The key stays in this tab.</p>
 <input id="tileKey" aria-label="Restricted Map Tiles key" type="password" placeholder="Map Tiles browser key" autocomplete="off"><button id="enableTiles">Load satellite tiles</button><span id="tileNote"></span></details>
 <div class="help">Tick a layer to load it from Drive. Drag its slider to change opacity. Use the arrow beside a layer to inspect its contents. DWG geometry uses <a href="https://github.com/mlightcad/libredwg-web" target="_blank" rel="noopener">LibreDWG Web</a>. Verify position and units before using overlays for engineering decisions.</div>
-</details><footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan<button id="local">Preview local files</button></footer>
+</details>
+<details id="materialGroup" open><summary>Materials &amp; textures</summary><div id="panel"><div id="swatches"></div></div>
+</details>
+<div id="sat" hidden>
+<div class="bar"><b>Google Satellite</b><button id="closeMap" aria-label="Close satellite map">×</button></div>
+<div hidden id="gis"><b>OBJ centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
+<p id="mapInfo">Right-click the site in Google Maps to copy its latitude and longitude.</p>
+<iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open Google Maps ↗</a><button id="clearPin">Clear location</button></div>
+</div>
+<details id="guide"><summary>Viewer guide</summary><footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan</footer>
 <input type="file" multiple hidden id="files" accept=".kmz,.kml,.shp,.shx,.dbf,.zip,.geojson,.dwg,.dxf,.tif,.tiff,.csv,.prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
 <details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, enter the source EPSG under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>DSM colours</summary><p>Terrain spacing spreads the middle 96% of sampled vertex elevations over the central six colour intervals. The end intervals include the minimum and maximum. Linear spacing uses equal elevation steps. Values are in the selected source unit.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Paste the folder link, click List models and choose an OBJ, GLB, glTF, FBX, STL, PLY or 3DS file. Choose its material if needed, then click Load model. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Check the preview and copy the client link. The link opens the chosen file directly.</p></details>
+</details>
+</div></div></div>
+<div id="statusBar"><p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
+<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div></div>
 </main>
 <script>window.driveBrowserKey = "AIzaSyADO06-YrsszcZQdBAxL7txaDfDLDrf9xg";
 </script>
@@ -143,7 +205,7 @@ function draw(){
 }
 tool.onchange=()=>{
  $('measure').hidden=!tool.value;canvas.style.cursor=tool.value?'crosshair':'grab'
- if(tool.value){$('panel').hidden=true;orbit.autoRotate=false;$('spin').setAttribute('aria-pressed','false')}
+ if(tool.value){$('materialGroup').open=false;orbit.autoRotate=false;$('spin').setAttribute('aria-pressed','false')}
  resetMeasure()
 }
 $('undo').onclick=()=>{points.pop();draw()}
@@ -355,8 +417,28 @@ function paint(){
 }
 let bounds
 layer.onchange=paint
-$('materials').onclick=()=>$('panel').hidden=!$('panel').hidden
-$('closePanel').onclick=()=>$('panel').hidden=true
+function dockVisible(on){
+ $('dock').hidden=!on
+ $('dockToggle').textContent=on?'Hide panel':'Show panel'
+ $('dockToggle').setAttribute('aria-expanded',String(on))
+}
+function reveal(id){
+ dockVisible(true)
+ const item=$(id)
+ if(item.tagName==='DETAILS')item.open=true
+ const body=$('dockBody')
+ body.scrollTop+=item.getBoundingClientRect().top-body.getBoundingClientRect().top
+}
+$('dockToggle').onclick=()=>dockVisible($('dock').hidden)
+$('hideDock').onclick=()=>dockVisible(false)
+$('widen').onclick=()=>{
+ const expanded=$('dock').classList.toggle('wide')
+ $('widen').setAttribute('aria-pressed',String(expanded))
+ $('widen').textContent=expanded?'Narrow panel':'Expand panel'
+}
+$('jumpFiles').onclick=()=>reveal('sources')
+$('materials').onclick=()=>reveal('materialGroup')
+document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'Exit full screen':'Full screen'})
 function inspect(){
  objects=[];originals=[];chosen=null;layer.value=''
  while(layer.options.length>6)layer.remove(6)
@@ -378,7 +460,7 @@ function inspect(){
  try{thumb.getContext('2d').drawImage(t.image,0,0,192,100)}catch{thumb.remove()}
  const idx=maps.push(t)-1
  layer.add(new Option((m.name||'Material '+(i+1))+' · '+name,'channel'+idx))
- add(row,'button','View '+name.toLowerCase()).onclick=()=>{layer.value='channel'+idx;layer.onchange();$('panel').hidden=true}
+ add(row,'button','View '+name.toLowerCase()).onclick=()=>{layer.value='channel'+idx;layer.onchange();$('materialGroup').open=false}
  const caption=add(row,'span',' '+t.image.width+' × '+t.image.height);if(t.userData.detail)t.userData.detail.caption=caption
  }
  })
@@ -403,7 +485,7 @@ function show(obj,name,kind){
 }
 new ResizeObserver(()=>{
  camera.aspect=stage.clientWidth/stage.clientHeight;camera.updateProjectionMatrix()
- renderer.setSize(stage.clientWidth,stage.clientHeight,false);fit()
+ renderer.setSize(stage.clientWidth,stage.clientHeight,false);dirty=true
 }).observe(stage)
 let dirty=true
 orbit.addEventListener('change',()=>dirty=true)
@@ -411,7 +493,7 @@ new ResizeObserver(()=>dirty=true).observe(stage)
 renderer.setAnimationLoop(()=>{orbit.update();if(dirty){renderer.render(scene,camera);draw();dirty=false}})
 $('fit').onclick=fit
 $('spin').onclick=()=>{$('spin').setAttribute('aria-pressed',orbit.autoRotate=!orbit.autoRotate)}
-$('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await stage.requestFullscreen()}catch{msg.textContent='Full screen is unavailable in this browser.'}}
+$('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await $('studio').requestFullscreen()}catch{msg.textContent='Full screen is unavailable in this browser.'}}
 
 let pin=''
 
@@ -546,7 +628,7 @@ function toggleMap(on){
  $('satButton').setAttribute('aria-expanded',String(on))
  if(on&&!pin)$('coords').focus()
 }
-$('satButton').onclick=()=>toggleMap($('sat').hidden)
+$('satButton').onclick=()=>{toggleMap(true);reveal('sat')}
 $('closeMap').onclick=()=>toggleMap(false)
 function locate(value,derived=false){
  const parts=value.trim().match(/(?:^|@|[?&](?:q|query|center)=|\/place\/)([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)(?=$|[,&/?#])/i)
@@ -952,8 +1034,28 @@ function materialOptions(preferred){
  }
  openModel.disabled=!f||!!(use&&!matPick.value)
 }
+function renderFiles(){
+ const term=$('filterFiles').value.trim().toLowerCase()
+ const rows=$('fileRows');rows.replaceChildren()
+ const frag=document.createDocumentFragment()
+ let count=0
+ for(const f of inventory){
+ const path=(f.path||'')+f.name
+ if(!path.toLowerCase().includes(term))continue
+ const line=document.createElement('div');line.textContent=path
+ const size=document.createElement('small')
+ size.textContent=f.size>=1e6?(f.size/1e6).toFixed(1)+' MB':Math.ceil((f.size||0)/1000)+' KB'
+ line.append(size);frag.append(line);count++
+ }
+ if(!count)frag.append('No matching files')
+ rows.append(frag)
+ $('fileCount').textContent='Project files · '+count+(term?' of '+inventory.length:'')
+ $('inventory').hidden=!inventory.length
+}
+$('filterFiles').oninput=renderFiles
 function populate(files,initial){
  inventory=files
+ $('filterFiles').value='';renderFiles()
  const models=files.filter(isModel).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
  if(!models.length)throw Error('No supported model found. Choose a folder containing OBJ, GLB, glTF, FBX, STL, PLY or 3DS files.')
  pick.replaceChildren(new Option('Choose a model…',''))
@@ -975,13 +1077,14 @@ async function listModels(local,initial=false){
  if(busy)return
  if(!initial)forget()
  $('chooser').hidden=true
+ $('inventory').hidden=true
  pick.replaceChildren()
  busyUI(true);msg.textContent=local?'Checking files…':'Listing files in Google Drive…'
  let start=false
  try{
  currentFolder=local?null:parseFolder($('folder').value.trim())
  start=populate(local||await drive(currentFolder),initial)
- if(!start&&initial){$('label').textContent='GOOGLE DRIVE';$('title').textContent='Choose a model above'}
+ if(!start&&initial){$('label').textContent='GOOGLE DRIVE';$('title').textContent='Choose a model in Files'}
  }catch(e){msg.textContent=e.message;if(!model)$('title').textContent='Unable to list models'}
  finally{busyUI(false)}
  if(start)await load(initial)
@@ -1027,7 +1130,7 @@ async function load(initial=false){
  finally{busyUI(false)}
 }
 $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
-$('folder').oninput=()=>{forget();$('chooser').hidden=true;inventory=[];currentFolder=null}
+$('folder').oninput=()=>{forget();$('chooser').hidden=true;inventory=[];renderFiles();currentFolder=null}
 $('local').onclick=()=>$('files').click()
 $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
 $('share').onclick=async()=>{
@@ -1692,7 +1795,7 @@ $('enableTiles').onclick=async()=>{
  if(!row.loaded){ctx.tiles=null;row.check.disabled=true}
 }
 
-$('jumpLayers').onclick=()=>{$('layers').open=true;$('layers').scrollIntoView({behavior:'smooth',block:'center'})}
+$('jumpLayers').onclick=()=>reveal('layers')
 const p=new URLSearchParams(location.hash.slice(1))
 if(p.get('pin')){locate(p.get('pin'));toggleMap(true)}
 if(p.get('id')){

@@ -4,16 +4,16 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
-section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:absolute;z-index:2}#tools{top:14px;right:14px;display:flex;gap:5px}#marks{inset:0;pointer-events:none;z-index:1}#panel,#measure{background:#13282df5;border:1px solid #516869;border-radius:12px;padding:12px;font-size:13px}#panel{right:14px;top:65px;width:255px;max-height:60%;overflow:auto;z-index:4}#measure{bottom:70px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center}#result{color:#a4ffdc;font-weight:650;margin-bottom:6px}section select,#tools button,#measure button,#panel button{border:1px solid #5f797d;color:white;background:#213a40;border-radius:8px;padding:8px;font:500 13px system-ui;cursor:pointer}#closePanel{float:right}#swatches>div{border-top:1px solid #41585b;padding:10px 0;overflow-wrap:anywhere;clear:both}#swatches canvas{width:100%;height:88px;object-fit:contain;background:#091a20;margin:6px 0}#swatches button{margin:3px}aside{max-width:40%}nav{z-index:3}#swatches input{accent-color:#72e6c6}#swatches i{display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #fff6;border-radius:4px;margin:0 5px}#stage:fullscreen{border-radius:0} @media(max-width:800px){#tools{top:70px;left:8px;right:8px;justify-content:center}#tools select{min-width:0;max-width:39%}#panel{top:115px}aside{max-width:94%}#measure{font-size:12px}#measure select,#measure button{padding:5px}section{height:76svh;min-height:520px}}#workspace.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px}#sat{border:1px solid #c6d5cf;background:white;border-radius:18px;padding:14px}#sat:not([hidden]){display:flex;flex-direction:column}#map{flex:1;border:0;min-height:300px;width:100%;border-radius:10px}.bar{display:flex;gap:6px;justify-content:space-between;align-items:center}#sat button,#sat input,#satButton{padding:8px 11px}#sat .bar:last-child{margin-top:10px}#mapInfo{margin:0 0 12px}#satButton[aria-expanded=true]{background:#116354;color:white}.split #tools{top:72px;left:8px;right:8px;justify-content:center}.split #tools select{min-width:0;max-width:37%}.split #panel{top:118px}.split aside{max-width:94%}header{gap:6px;flex-wrap:wrap}header strong{margin-right:auto}@media(max-width:850px){#workspace.split{grid-template-columns:1fr}#map{min-height:380px}header button,#satButton{font-size:12px;padding:8px}header strong{font-size:19px}}#loading:not([hidden]){display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-size:13px;color:#116354;font-variant-numeric:tabular-nums}#bar{height:12px;flex:1;width:0;accent-color:#116354}#bar::-webkit-progress-bar{background:#dbe6df;border-radius:8px}#bar::-webkit-progress-value{background:#118975;border-radius:8px}#gis{font-size:13px;overflow-wrap:anywhere;margin-top:8px}#gis input{min-width:0;width:100px;padding:8px}#metadata{white-space:pre-wrap}#gis p{margin:4px 0}#sat{min-width:0}#center{display:block;font-variant-numeric:tabular-nums}#percent{min-width:36px}#chooser:not([hidden]){display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#e6efe9;padding:14px;border-radius:14px}#chooser label{flex:1 1 220px;min-width:0;font-size:13px;font-weight:600;color:#255649}#chooser select{display:block;margin-top:5px;width:100%;padding:11px;border-radius:8px;border:1px solid #bfcec6;color:#162f2c;background:white;font:15px system-ui}#openModel{color:white;background:#116354}#openModel:hover{background:#134d43}@media(max-width:580px){#openModel{width:100%}}</style>
+section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:absolute;z-index:2}#tools{top:14px;right:14px;display:flex;gap:5px}#marks{inset:0;pointer-events:none;z-index:1}#panel,#measure{background:#13282df5;border:1px solid #516869;border-radius:12px;padding:12px;font-size:13px}#panel{right:14px;top:65px;width:255px;max-height:60%;overflow:auto;z-index:4}#measure{bottom:70px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center}#result{color:#a4ffdc;font-weight:650;margin-bottom:6px}section select,#tools button,#measure button,#panel button{border:1px solid #5f797d;color:white;background:#213a40;border-radius:8px;padding:8px;font:500 13px system-ui;cursor:pointer}#closePanel{float:right}#swatches>div{border-top:1px solid #41585b;padding:10px 0;overflow-wrap:anywhere;clear:both}#swatches canvas{width:100%;height:88px;object-fit:contain;background:#091a20;margin:6px 0}#swatches button{margin:3px}aside{max-width:40%}nav{z-index:3}#swatches input{accent-color:#72e6c6}#swatches i{display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #fff6;border-radius:4px;margin:0 5px}#stage:fullscreen{border-radius:0} @media(max-width:800px){#tools{top:70px;left:8px;right:8px;justify-content:center}#tools select{min-width:0;max-width:39%}#panel{top:115px}aside{max-width:94%}#measure{font-size:12px}#measure select,#measure button{padding:5px}section{height:76svh;min-height:520px}}#workspace.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px}#sat{border:1px solid #c6d5cf;background:white;border-radius:18px;padding:14px}#sat:not([hidden]){display:flex;flex-direction:column}#map{flex:1;border:0;min-height:300px;width:100%;border-radius:10px}.bar{display:flex;gap:6px;justify-content:space-between;align-items:center}#sat button,#sat input,#satButton{padding:8px 11px}#sat .bar:last-child{margin-top:10px}#mapInfo{margin:0 0 12px}#satButton[aria-expanded=true]{background:#116354;color:white}.split #tools{top:72px;left:8px;right:8px;justify-content:center}.split #tools select{min-width:0;max-width:37%}.split #panel{top:118px}.split aside{max-width:94%}header{gap:6px;flex-wrap:wrap}header strong{margin-right:auto}@media(max-width:850px){#workspace.split{grid-template-columns:1fr}#map{min-height:380px}header button,#satButton{font-size:12px;padding:8px}header strong{font-size:19px}}#loading:not([hidden]){display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-size:13px;color:#116354;font-variant-numeric:tabular-nums}#bar{height:12px;flex:1;width:0;accent-color:#116354}#bar::-webkit-progress-bar{background:#dbe6df;border-radius:8px}#bar::-webkit-progress-value{background:#118975;border-radius:8px}#gis{font-size:13px;overflow-wrap:anywhere;margin-top:8px}#gis input{min-width:0;width:100px;padding:8px}#metadata{white-space:pre-wrap}#gis p{margin:4px 0}#sat{min-width:0}#center{display:block;font-variant-numeric:tabular-nums}#percent{min-width:36px}#chooser:not([hidden]){display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#e6efe9;padding:14px;border-radius:14px}#chooser label{flex:1 1 220px;min-width:0;font-size:13px;font-weight:600;color:#255649}#chooser select{display:block;margin-top:5px;width:100%;padding:11px;border-radius:8px;border:1px solid #bfcec6;color:#162f2c;background:white;font:15px system-ui}#openModel{color:white;background:#116354}#openModel:hover{background:#134d43}@media(max-width:580px){#openModel{width:100%}}#cursor,#legend{position:absolute;z-index:2;pointer-events:none;background:#102329ea;border:1px solid #6a878b;border-radius:10px;padding:9px 12px;font:12px/1.45 monospace;font-variant-numeric:tabular-nums}#cursor{right:14px;top:66px;color:#b7ffde}#legend{left:14px;top:50%;transform:translateY(-48%)}#legend>div{display:flex;gap:9px;margin-top:6px}#ticks{display:flex;flex-direction:column;text-align:right;justify-content:space-between;height:clamp(155px,26vh,260px)}#ramp{width:15px;border-radius:4px;margin:7px 0}#quality{display:block;font:12px system-ui;color:#d0e6e4;margin-top:3px}.split #cursor{top:118px}.split #legend{top:55%}@media(max-width:800px){#cursor{top:116px;font-size:11px;right:5px;padding:5px;max-width:97%}#legend{left:5px;top:55%;font-size:10px;padding:6px}#ticks{height:145px}#ramp{width:11px}}</style>
 <header><strong><span>◈</span> Orbit</strong><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
 <main>
 <form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">List models</button></form>
 <div id="chooser" hidden><label>Model file<select id="modelPick" aria-label="Model file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Load model →</button></div>
 <p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
-<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div><div id="workspace"><section id="stage"><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b></aside>
+<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div><div id="workspace"><section id="stage"><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div></div>
 <div id="tools">
 <select id="tool" aria-label="Measure"><option value="">Navigate / Measure</option><option value="xyz">XYZ coordinates</option><option value="distance">Distance</option><option value="area">Plan area</option><option value="angle">Angle</option></select>
-<select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">Elevation (Y)</option></select>
+<select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">DSM · Elevation</option></select>
 <button id="materials">Materials</button></div>
 <svg id="marks" width="100%" height="100%"></svg>
 <div id="panel" hidden><button id="closePanel" aria-label="Close materials">×</button><b>Materials</b><div id="swatches"></div></div>
@@ -97,19 +97,157 @@ tool.onchange=()=>{
 }
 $('undo').onclick=()=>{points.pop();draw()}
 $('clear').onclick=resetMeasure
-unit.onchange=$('axis').onchange=draw
+unit.onchange=$('axis').onchange=()=>{draw();levels()}
+// Spatial bounds let the pointer skip most triangles in survey meshes.
+function indexBlocks(geo){
+ const attr=geo.attributes.position.array,ids=geo.index.array
+ const block=144,boxes=new Float32Array(Math.ceil(ids.length/block)*6)
+ for(let start=0,k=0;start<ids.length;start+=block,k+=6){
+ let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity
+ const end=Math.min(start+block,ids.length)
+ for(let i=start;i<end;i++){
+ const a=ids[i]*3,u=attr[a],v=attr[a+1],w=attr[a+2]
+ x=Math.min(x,u);y=Math.min(y,v);z=Math.min(z,w)
+ X=Math.max(X,u);Y=Math.max(Y,v);Z=Math.max(Z,w)
+ }
+ boxes[k]=x;boxes[k+1]=y;boxes[k+2]=z;boxes[k+3]=X;boxes[k+4]=Y;boxes[k+5]=Z
+ }
+ geo.pickBlocks={block,boxes}
+}
+function surfaceHit(x,y){
+ const rect=canvas.getBoundingClientRect(),caster=new T.Raycaster()
+ caster.params.Points.threshold=.006
+ caster.setFromCamera(new T.Vector2((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height),camera)
+ const ray=new T.Ray(),inv=new T.Matrix4(),box=new T.Box3(),hits=[]
+ const a=new T.Vector3(),b=new T.Vector3(),d=new T.Vector3(),pt=new T.Vector3()
+ let best=null
+ for(const o of objects){
+ if(!o.visible||o.material.visible===false)continue
+ const geo=o.geometry
+ if(!geo.pickBlocks){o.raycast(caster,hits);continue}
+ ray.copy(caster.ray).applyMatrix4(inv.copy(o.matrixWorld).invert())
+ if(!ray.intersectsBox(geo.boundingBox))continue
+ const {boxes,block}=geo.pickBlocks,ids=geo.index.array,attr=geo.attributes.position
+ for(let i=0,j=0;i<boxes.length;i+=6,j+=block){
+ box.min.fromArray(boxes,i);box.max.fromArray(boxes,i+3)
+ if(!ray.intersectsBox(box))continue
+ const end=Math.min(j+block,ids.length)
+ for(let k=j;k<end;k+=3){
+ a.fromBufferAttribute(attr,ids[k]);b.fromBufferAttribute(attr,ids[k+1]);d.fromBufferAttribute(attr,ids[k+2])
+ if(!ray.intersectTriangle(a,b,d,false,pt))continue
+ pt.applyMatrix4(o.matrixWorld)
+ const distance=pt.distanceTo(caster.ray.origin)
+ if(!best||distance<best.distance)best={distance,point:pt.clone(),object:o}
+ }
+ }
+ }
+ for(const h of hits)if([].concat(h.object.material)[h.face?.materialIndex||0]?.visible&&(!best||h.distance<best.distance))best=h
+ return best
+}
+let pointer=null,hoverTimer=0
+function updateCursor(){
+ hoverTimer=0
+ if(!pointer||!model||draft||!model.visible){$('cursor').hidden=true;return}
+ const hit=surfaceHit(...pointer)
+ $('cursor').hidden=!hit
+ if(hit){
+ const values=ref?ref.mesh.worldToLocal(hit.point.clone()).toArray().map((n,i)=>n+ref.origin[i]):model.worldToLocal(hit.point.clone()).toArray()
+ $('cursor').textContent=xyz(values)
+ }
+}
+function scheduleCursor(){if(pointer&&!hoverTimer)hoverTimer=setTimeout(updateCursor,75)}
+canvas.addEventListener('pointermove',e=>{
+ if(e.buttons||e.pointerType==='touch'){pointer=null;$('cursor').hidden=true;return}
+ pointer=[e.clientX,e.clientY];scheduleCursor()
+})
+canvas.addEventListener('pointerleave',()=>{pointer=null;$('cursor').hidden=true})
+orbit.addEventListener('change',scheduleCursor)
+
 canvas.addEventListener('pointerdown',e=>{press=e.isPrimary&&e.button===0?[e.clientX,e.clientY]:null})
 canvas.addEventListener('pointerup',e=>{
  if(draft||!press||!tool.value||!model||Math.hypot(e.clientX-press[0],e.clientY-press[1])>5)return
- const rect=canvas.getBoundingClientRect(),ray=new T.Raycaster()
- ray.params.Points.threshold=.006
- ray.setFromCamera(new T.Vector2((e.clientX-rect.left)*2/rect.width-1,1-(e.clientY-rect.top)*2/rect.height),camera)
- const hit=ray.intersectObject(model,true).find(h=>h.object.visible&&[].concat(h.object.material)[h.face?.materialIndex||0]?.visible)
+ const hit=surfaceHit(e.clientX,e.clientY)
  if(!hit){$('result').textContent='Pick a visible point on the model';return}
  if(points.length===({xyz:1,angle:3,distance:2})[tool.value])points=[]
  if(!points.length||points.at(-1).distanceTo(hit.point)>1e-9)points.push(hit.point)
  draw()
 })
+
+const palette=['#0033ff','#008dff','#00ebff','#00e36d','#a4ef00','#ffed00','#ff9800','#ff4900','#ee0018']
+function levels(){
+ const legend=$('legend')
+ legend.hidden=layer.value!=='height'||!model
+ if(legend.hidden)return
+ const low=ref?ref.min[2]:bounds.min.y*scale+baseY,high=ref?ref.max[2]:bounds.max.y*scale+baseY
+ $('levelTitle').textContent=(ref?'DSM · Z':'Height · Y')+' ('+unit.value+')'
+ $('ramp').style.background='linear-gradient(to top,'+palette.join(',')+')'
+ $('ticks').replaceChildren()
+ for(let i=8;i>=0;i--){
+ const label=document.createElement('span')
+ label.textContent=(low+(high-low)*i/8).toFixed(high-low<1?3:2)
+ $('ticks').append(label)
+ }
+}
+function elevationMaterial(){
+ const matrix=new T.Matrix4()
+ let lo=bounds.min.y,hi=bounds.max.y
+ if(ref){
+ ref.mesh.updateWorldMatrix(true,false)
+ matrix.copy(ref.mesh.matrixWorld).invert()
+ lo=ref.min[2]-ref.origin[2];hi=ref.max[2]-ref.origin[2]
+ }
+ return new T.ShaderMaterial({
+ uniforms:{source:{value:matrix},limits:{value:new T.Vector2(lo,hi)},colors:{value:palette.map(hex=>new T.Color(hex).convertLinearToSRGB())}},
+ vertexShader:'uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_Position=projectionMatrix*viewMatrix*p;}',
+ fragmentShader:'varying float level;uniform vec2 limits;uniform vec3 colors[9];void main(){float t=8.*clamp((level-limits.x)/max(0.0000001,limits.y-limits.x),0.,1.);int i=min(7,int(t));gl_FragColor=vec4(mix(colors[i],colors[i+1],t-float(i)),1.);}'
+ })
+}
+let baseY=0
+const fullSources=new Map()
+let detailTimer,homeDistance=1,detailSession=0
+function textureSetup(){
+ detailSession++
+ $('quality').textContent=''
+ for(const m of new Set(originals.flat())){
+ const t=m.map
+ if(!t?.image)continue
+ const src=fullSources.get(t.image.currentSrc||t.image.src)
+ if(src)t.userData.detail=src
+ t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true
+ $('quality').textContent=src?'Preview · Zoom for HD':'Original · '+t.image.width+' × '+t.image.height
+ }
+}
+function requestDetail(){
+ clearTimeout(detailTimer)
+ if(!model||draft||camera.position.distanceTo(orbit.target)>homeDistance*.78)return
+ detailTimer=setTimeout(()=>sharpen(detailSession),260)
+}
+async function sharpen(session){
+ if(!['','map'].includes(layer.value)&&!layer.value.startsWith('channel'))return
+ const textures=[...new Set(originals.flat().map(m=>m.map).filter(t=>t?.userData.detail))]
+ const budget=Math.max(4096,Math.floor(8192/Math.sqrt(textures.length||1)))
+ for(const t of textures){
+ const src=t.userData.detail
+ if(session!==detailSession||src.started)continue
+ src.started=true
+ const max=Math.min(renderer.capabilities.maxTextureSize,budget),ratio=Math.min(1,max/Math.max(src.w,src.h))
+ const width=Math.round(src.w*ratio),height=Math.round(src.h*ratio)
+ if(width<=t.image.width&&height<=t.image.height){$('quality').textContent='Device limit · '+t.image.width+' × '+t.image.height;continue}
+ $('quality').textContent='Preparing HD…'
+ try{
+ const opts={imageOrientation:t.flipY?'flipY':'none',premultiplyAlpha:'none'}
+ if(ratio<1)Object.assign(opts,{resizeWidth:width,resizeHeight:height,resizeQuality:'high'})
+ const image=await createImageBitmap(src.blob,opts)
+ if(session!==detailSession){image.close();return}
+ t.dispose();t.image=image;t.needsUpdate=true
+ src.blob=null
+ $('quality').textContent=(ratio<1?'HD':'Original')+' · '+width+' × '+height
+ if(src.caption)src.caption.textContent=' '+width+' × '+height
+ dirty=true
+ }catch{src.started=false;$('quality').textContent='Preview · HD unavailable'}
+ }
+}
+orbit.addEventListener('change',requestDetail)
 
 function restore(){
  objects.forEach((o,i)=>o.material=originals[i])
@@ -117,6 +255,7 @@ function restore(){
 }
 function paint(){
  restore()
+ levels();requestDetail()
  const type=layer.value
  if(!type)return
  const cache=new Map()
@@ -124,7 +263,7 @@ function paint(){
  if(cache.has(m))return cache.get(m)
  let s
  if(type==='height'){
- s=new T.ShaderMaterial({vertexShader:'varying float h;void main(){vec4 p=modelMatrix*vec4(position,1.);h=p.y;gl_Position=projectionMatrix*viewMatrix*p;}',fragmentShader:'varying float h;uniform vec2 limits;void main(){float t=clamp((h-limits.x)/max(0.000001,limits.y-limits.x),0.,1.);gl_FragColor=vec4(mix(mix(vec3(.06,.25,.68),vec3(.12,.8,.65),min(1.,2.*t)),vec3(1.,.75,.19),max(0.,2.*t-1.)),1.);}',uniforms:{limits:{value:new T.Vector2(bounds.min.y,bounds.max.y)}}})
+ s=elevationMaterial()
  }else if(type==='normal')s=new T.MeshNormalMaterial()
  else if(type==='wire')s=new T.MeshBasicMaterial({color:0x80e8cd,wireframe:true})
  else if(type==='clay')s=new T.MeshStandardMaterial({color:0xb4c0c1})
@@ -144,7 +283,7 @@ function inspect(){
  objects=[];originals=[];chosen=null;layer.value=''
  while(layer.options.length>6)layer.remove(6)
  model.traverse(o=>{if(o.material){objects.push(o);originals.push(o.material)}})
- bounds=new T.Box3().setFromObject(model)
+ bounds=new T.Box3().setFromObject(model);textureSetup()
  const panel=$('swatches');panel.replaceChildren()
  function add(parent,tag,text){const el=document.createElement(tag);parent.append(el);if(text)el.textContent=text;return el}
  const maps=[]
@@ -162,7 +301,7 @@ function inspect(){
  const idx=maps.push(t)-1
  layer.add(new Option((m.name||'Material '+(i+1))+' · '+name,'channel'+idx))
  add(row,'button','View '+name.toLowerCase()).onclick=()=>{layer.value='channel'+idx;layer.onchange();$('panel').hidden=true}
- add(row,'span',' '+t.image.width+' × '+t.image.height)
+ const caption=add(row,'span',' '+t.image.width+' × '+t.image.height);if(t.userData.detail)t.userData.detail.caption=caption
  }
  })
  layer.onchange=()=>{chosen=maps[Number(layer.value.slice(7))];paint()}
@@ -171,17 +310,18 @@ function inspect(){
 function fit(){
  orbit.target.set(0,0,0)
  camera.position.set(1,.65,2).normalize().multiplyScalar(1.12/Math.sin(Math.atan(Math.tan(Math.PI/9)*Math.min(1,camera.aspect))))
- orbit.update()
+ orbit.update();homeDistance=camera.position.distanceTo(orbit.target)
 }
 function show(obj,name,kind){
  const box=new T.Box3().setFromObject(obj), radius=box.getBoundingSphere(new T.Sphere()).radius
  if(!Number.isFinite(radius)||radius<=0)throw Error('The model has no usable geometry.')
  if(model){
  restore();scene.remove(model)
- model.traverse(o=>{o.geometry?.dispose();for(const m of [].concat(o.material||[])){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose()}})
+ model.traverse(o=>{o.geometry?.dispose();for(const m of [].concat(o.material||[])){for(const v of Object.values(m))if(v?.isTexture){v.image?.close?.();v.dispose()};m.dispose()}})
  }
+ baseY=box.getCenter(new T.Vector3()).y
  scale=radius;model=obj;obj.scale.setScalar(1/radius);obj.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-1/radius)
- dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit();inspect();readGIS(obj);resetMeasure()
+ dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit();inspect();readGIS(obj);levels();resetMeasure()
 }
 new ResizeObserver(()=>{
  camera.aspect=stage.clientWidth/stage.clientHeight;camera.updateProjectionMatrix()
@@ -388,9 +528,15 @@ function textureKey(path){
 let textureWarning=''
 const base=s=>s.replace(/\\/g,'/').split('/').pop().toLowerCase()
 
+const previewSource=new WeakMap()
+async function imageURL(file){
+ const blob=await textureBlob(file),url=URL.createObjectURL(blob)
+ if(previewSource.has(blob))fullSources.set(url,previewSource.get(blob))
+ return url
+}
 async function textureBlob(file){
  const blob=await file.read()
- if(!/\.jpe?g$/i.test(file.name)||blob.size<4000000)return blob
+ if(!/\.jpe?g$/i.test(file.name))return blob
  msg.textContent='Preparing a smaller texture for this device…'
  const view=new DataView(await blob.slice(0,1048576).arrayBuffer())
  let w,h
@@ -407,7 +553,8 @@ async function textureBlob(file){
  canvas.getContext('2d').drawImage(img,0,0,width,height);img.close()
  const out=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.94))
  canvas.width=1
- return out
+ if(out)previewSource.set(out,{blob,w,h})
+ return out||blob
 }
 async function* chunks(source){
  const stream=source instanceof Blob?source.stream():source.body
@@ -469,7 +616,7 @@ async function largeMesh(blob,total){
  if(mapped)geo.setAttribute('uv',new T.BufferAttribute(tex.slice(0,used*2),2))
  geo.setIndex(new T.BufferAttribute(indices.slice(0,count),1))
  geo.computeVertexNormals()
- geo.computeBoundingBox();geo.computeBoundingSphere()
+ geo.computeBoundingBox();geo.computeBoundingSphere();indexBlocks(geo)
  box.union(geo.boundingBox);batches.push({geo,mat})
  used=count=0;mapped=false;slot.fill(0)
  }
@@ -550,7 +697,7 @@ async function other(file,files,kind){
  }
  targetFiles([file,...needed])
  for(const f of needed){
- const url=URL.createObjectURL(await textureBlob(f));urls.set(base(f.name),url);owned.add(url)
+ const url=await imageURL(f);urls.set(base(f.name),url);owned.add(url)
  }
  }
  manager.setURLModifier(s=>{
@@ -605,7 +752,7 @@ async function build(files){
  targetFiles([obj,mtl,...files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))])
  for(const f of files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))){
  if(urls.has(base(f.name)))throw Error('Duplicate texture name: '+f.name)
- urls.set(base(f.name),URL.createObjectURL(await textureBlob(f)))
+ urls.set(base(f.name),await imageURL(f))
  }
  manager.setURLModifier(s=>{
  const name=textureKey(s),url=urls.get(name)
@@ -720,7 +867,7 @@ async function load(initial=false){
  if(busy||openModel.disabled)return
  const {file,files,material}=selection(),folder=currentFolder
  busyUI(true)
- beginMeter();header='';textureWarning=''
+ fullSources.clear();beginMeter();header='';textureWarning=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
  if(!initial)clearPin()
  $('go').disabled=$('local').disabled=$('share').disabled=true

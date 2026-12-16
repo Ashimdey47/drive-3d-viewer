@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 1.7</title>
+<title>Orbit • 3D model viewer · 1.7.1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -400,7 +400,13 @@ function draw(){
  let result='Tap '+(mode==='distance'?'two points':mode==='angle'?'three points · second is vertex':'three or more boundary points in order')
  if(mode==='xyz'){
  result=ref?'Tap a point to read source XYZ':'Source XYZ available for OBJ models'
- if(ref&&a)result=xyz(ref.mesh.worldToLocal(a.clone()).toArray().map((n,i)=>n+ref.origin[i]-(i===2?a.orbitZ||0:0)))
+ if(ref&&a){
+ const v=surveyXYZ(a,a.orbitZ)
+ if(a.ortho){
+ const sample=heightAt(v[0],v[1])
+ result=sample?xyz([v[0],v[1],sample.z])+' · Z from '+sample.file:'X '+v[0].toFixed(4)+' · Y '+v[1].toFixed(4)+' · Z unavailable'
+ }else result=xyz(v)
+ }
  }else if(mode==='distance'&&b){
  const d=b.clone().sub(a).multiplyScalar(scale),v=d[axis];d[axis]=0
  result='3D '+dist(a.distanceTo(b)*scale)+' · Horizontal '+dist(d.length())+' · Rise '+dist(v)+''
@@ -614,7 +620,7 @@ function displayProbe(){
  const info=f?.info||{},pts=f?.pts
  const raster=sample?.data||row?.elevation||(row?.base?model?.userData.raster:null)
  const code=project?.code||crs
- const fmt=(n,d=3)=>n.toLocaleString('en-US',{maximumFractionDigits:d})
+ const fmt=(n,d=3)=>(Math.abs(n)<.5*10**-d?0:n).toLocaleString('en-US',{maximumFractionDigits:d})
  const meters=/^(326|327)\d\d$/.test(code)||+code===3857
  const k=meters?1:+code===4326?null:({m:1,ft:.3048,mm:.001,cm:.01})[unit.value]
  const dist=(n,factor=k)=>factor?fmt(n*factor)+' m · '+fmt(n*factor/.3048)+' ft':fmt(n)+' units'
@@ -647,8 +653,16 @@ function displayProbe(){
  }
  const [x,y,z]=coord
  field('X',fmt(x,4));field('Y',fmt(y,4))
- field('Z',Number.isFinite(z)?dist(z,raster?1:k):'Unavailable')
+ field(f?'Source Z':'Z',Number.isFinite(z)?dist(z,raster?1:k):'Unavailable')
  if(sample)field('Z source',sample.file)
+ if(f&&ref){
+ const ground=heightAt(x,y)
+ if(ground){
+ field(ground.data.name+' Z',dist(ground.z,1))
+ field('Surface',ground.file)
+ note('Surface Z is interpolated from the displayed grid.'+(ground.data.inferred?' Verify inferred centimetres.':''))
+ }
+ }
  if(object?.userData.ortho&&!sample)note('This image has no elevation band. Enable a matching DTM or DSM and click again for Z.')
  if(raster){
  field('Surface grid',raster.resolution)
@@ -720,6 +734,7 @@ canvas.addEventListener('pointerup',e=>{
  if(!tool.value){probeAt(e);return}
  const hit=surfaceHit(e.clientX,e.clientY)
  if(!hit){$('result').textContent='Pick a visible point on the model';return}
+ hit.point.ortho=!!hit.object?.userData.ortho
  if(points.length===({xyz:1,angle:3,distance:2})[tool.value])points=[]
  if(!points.length||points.at(-1).distanceTo(hit.point)>1e-9)points.push(hit.point)
  draw()
@@ -2771,7 +2786,7 @@ function cadConvert(db,dxf){
  const v=vertices[i],next=vertices[(i+1)%vertices.length]
  const pt=p(v,e.elevation||0);if(kind==='POLYLINE2D'&&e.elevation)pt[2]=e.elevation
  points.push(pt)
- if(v.bulge&&next&&(i<vertices.length-1||e.shape||e.closed||(e.flag&1))){
+ if(v.bulge&&next&&(i<vertices.length-1||e.shape||e.closed||(e.flag&1)||(e.flags&1))){
  curve=true
  const dx=next.x-v.x,dy=next.y-v.y,k=(1-v.bulge*v.bulge)/(4*v.bulge),cx=(v.x+next.x)/2-dy*k,cy=(v.y+next.y)/2+dx*k
  const r=Math.hypot(v.x-cx,v.y-cy),start=Math.atan2(v.y-cy,v.x-cx),delta=4*Math.atan(v.bulge)

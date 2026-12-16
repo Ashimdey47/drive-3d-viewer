@@ -298,7 +298,7 @@ function countBytes(m,bytes){
  if(m!==meter)return
  m.loaded+=bytes
  if(!m.total)return
- const pct=Math.min(99,Math.floor(100*m.loaded/m.total))
+ const pct=Math.min(94,Math.floor(94*m.loaded/m.total))
  if(pct===m.last)return
  m.last=pct
  const mb=n=>(n/1e6).toFixed(1)
@@ -380,6 +380,12 @@ async function drive(folder){
  }while(pageToken)
  return list.map(f=>({id:f.id,name:f.name,size:Number(f.size),stream:()=>request(f,{alt:"media"}),read:async()=> (await request(f,{alt:'media'})).blob()}))
 }
+function textureKey(path){
+ let name=path.trim()
+ try{name=decodeURIComponent(name)}catch{}
+ return base(name.replace(/^["']|["']$/g,'').replace(/\\ /g,' ')).trim()
+}
+let textureWarning=''
 const base=s=>s.replace(/\\/g,'/').split('/').pop().toLowerCase()
 
 async function textureBlob(file){
@@ -448,29 +454,43 @@ function preview(pos,n){
  dirty=true
 }
 async function largeMesh(blob,total){
- const names=[]
- let pos=new Float32Array(3*1048576),uv=new Float32Array(2*1048576),xyz=new Float32Array(9*1048576),tex=new Float32Array(6*1048576)
- let nv=0,nt=0,n=0,mat='',start=0,origin,hasUV=false
- const geo=new T.BufferGeometry(),materials=[]
+ // Keep source arrays separate. A vertex may occur at several UV seams.
+ let pos=new Float32Array(3*524288),uv=new Float32Array(2*524288)
+ let nv=0,nt=0,mat='',origin,faces=0
+ const batches=[],box=new T.Box3(),limit=65535
+ const xyz=new Float32Array(limit*3),tex=new Float32Array(limit*2),indices=new Uint16Array(limit*6)
+ const vp=new Int32Array(131072),vt=new Int32Array(131072),slot=new Uint16Array(131072)
+ let used=0,count=0,mapped=false
  function grow(a){const b=new Float32Array(a.length*2);b.set(a);return b}
- function finish(){
- if(n===start)return
- geo.addGroup(start,n-start,names.length);names.push(mat);start=n
+ function flush(){
+ if(!count)return
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.BufferAttribute(xyz.slice(0,used*3),3))
+ if(mapped)geo.setAttribute('uv',new T.BufferAttribute(tex.slice(0,used*2),2))
+ geo.setIndex(new T.BufferAttribute(indices.slice(0,count),1))
+ geo.computeVertexNormals()
+ geo.computeBoundingBox();geo.computeBoundingSphere()
+ box.union(geo.boundingBox);batches.push({geo,mat})
+ used=count=0;mapped=false;slot.fill(0)
  }
- function vertex(v){
- const parts=v.split('/'),i=(+parts[0]<0?nv+Number(parts[0]):+parts[0]-1)*3
- if(n*3>=xyz.length){xyz=grow(xyz);tex=grow(tex)}
- for(let k=0;k<3;k++)xyz[n*3+k]=pos[i+k]
- if(parts[1]){
- const t=(+parts[1]<0?nt+Number(parts[1]):+parts[1]-1)*2
- tex[n*2]=uv[t];tex[n*2+1]=uv[t+1];hasUV=true
- }
- n++
+ function vertex(s){
+ const slash=s.indexOf('/'),v=parseInt(s,10),t=slash<0?0:parseInt(s.slice(slash+1),10)||0
+ const i=v<0?nv+v:v-1,j=t<0?nt+t:t-1
+ if(!(i>=0&&i<nv)||j>=nt||j< -1)throw Error('Invalid OBJ face index near triangle '+(faces+1))
+ const k=i&131071
+ if(slot[k]&&vp[k]===i&&vt[k]===j){indices[count++]=slot[k]-1;return}
+ vp[k]=i;vt[k]=j;slot[k]=used+1
+ const off=used*3
+ xyz[off]=pos[i*3];xyz[off+1]=pos[i*3+1];xyz[off+2]=pos[i*3+2]
+ tex[used*2]=j<0?0:uv[j*2];tex[used*2+1]=j<0?0:uv[j*2+1]
+ if(j>=0)mapped=true
+ indices[count++]=used++
  }
  let previous=0
- for await(const {lines,bytes} of chunks(blob)){
+ for await(const {lines} of chunks(blob)){
  for(const raw of lines){
- const line=raw.trim();if(line.startsWith('#'))geoHeader(line)
+ const line=raw.trim()
+ if(line.startsWith('#')){geoHeader(line);continue}
  if(!/^(v|vt|f|usemtl)\s/.test(line))continue
  const a=line.split(/\s+/)
  if(a[0]==='v'){
@@ -481,33 +501,39 @@ async function largeMesh(blob,total){
  }else if(a[0]==='vt'){
  if(nt*2>=uv.length)uv=grow(uv)
  uv[nt*2]=+a[1];uv[nt*2+1]=+a[2];nt++
- }else if(a[0]==='usemtl'){finish();mat=line.slice(6).trim()}
- else for(let j=3;j<a.length&&!a[j].startsWith('#');j++){vertex(a[1]);vertex(a[j-1]);vertex(a[j])}
+ }else if(a[0]==='usemtl'){
+ const name=line.slice(6).trim()
+ if(name!==mat){flush();mat=name}
+ }else for(let j=3;j<a.length&&!a[j].startsWith('#');j++){
+ if(used+3>limit||count+3>indices.length)flush()
+ vertex(a[1]);vertex(a[j-1]);vertex(a[j]);faces++
+ }
  }
  if(nv!==previous&&(performance.now()-lastDraft>450||!draft)){preview(pos,nv);if(draft)previous=nv}
- msg.textContent='Building terrain · '+nv.toLocaleString()+' vertices'
+ msg.textContent=faces?'Building surface · '+faces.toLocaleString()+' triangles':'Reading terrain · '+nv.toLocaleString()+' vertices'
  }
- finish()
- geo.setAttribute('position',new T.BufferAttribute(xyz.subarray(0,n*3),3))
- if(hasUV)geo.setAttribute('uv',new T.BufferAttribute(tex.subarray(0,n*2),2))
- geo.computeVertexNormals()
+ flush()
+ if(!batches.length)throw Error('No triangles found in the OBJ.')
+ pos=uv=null
  return mats=>{
- for(const name of names){
+ const mesh=new T.Group(),cache=new Map()
+ for(const {geo,mat:name} of batches){
  const key=mats.materialsInfo[name]?name:Object.keys(mats.materialsInfo)[0]
+ if(!cache.has(key)){
  const material=key?mats.create(key):new T.MeshPhongMaterial()
  if(material.map){material.color.set(0xffffff);material.specular.set(0x000000)}
- materials.push(material)
+ cache.set(key,material)
  }
- const mesh=new T.Mesh(geo,materials)
- const size=new T.Vector3();geo.computeBoundingBox();geo.boundingBox.getSize(size)
+ mesh.add(new T.Mesh(geo,cache.get(key)))
+ }
+ const size=box.getSize(new T.Vector3())
  if(size.z<Math.min(size.x,size.y))mesh.rotation.x=-Math.PI/2
  const group=new T.Group();group.add(mesh)
  const sourcePoint=v=>v.toArray().map((n,i)=>n+origin[i])
- if(origin)group.userData.gis={origin,mesh,min:sourcePoint(geo.boundingBox.min),max:sourcePoint(geo.boundingBox.max),center:sourcePoint(geo.boundingBox.getCenter(new T.Vector3()))}
+ group.userData.gis={origin,mesh,min:sourcePoint(box.min),max:sourcePoint(box.max),center:sourcePoint(box.getCenter(new T.Vector3()))}
  return group
  }
 }
-
 async function other(file,files,kind){
  const ext=base(file.name).split('.').pop(),data=await (await file.read()).arrayBuffer()
  const manager=new T.LoadingManager(),urls=new Map(),owned=new Set()
@@ -575,13 +601,18 @@ async function build(files){
  const [material]=await Promise.all([mtl.read(),readCompanion(files,obj)])
  const manager=new T.LoadingManager(),urls=new Map()
  try{
- const source=await material.text()
+ const source=(await material.text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,prefix,path)=>prefix+path.trim().replace(/"([^"]+)"|'([^']+)'/g,'$1$2').replace(/\\ /g,' ').replace(/%20/gi,' '))
  targetFiles([obj,mtl,...files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))])
  for(const f of files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))){
  if(urls.has(base(f.name)))throw Error('Duplicate texture name: '+f.name)
  urls.set(base(f.name),URL.createObjectURL(await textureBlob(f)))
  }
- manager.setURLModifier(s=>{const url=urls.get(base(s));if(!url)throw Error('Missing texture: '+base(s));return url})
+ manager.setURLModifier(s=>{
+ const name=textureKey(s),url=urls.get(name)
+ if(url)return url
+ textureWarning='Missing texture: '+name+'. Showing available geometry.'
+ return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+ })
  let done,failed=false
  const ready=new Promise(resolve=>done=resolve)
  manager.onError=()=>failed=true;manager.onLoad=done
@@ -590,6 +621,7 @@ async function build(files){
  mats.preload()
  const {value:mesh,error}=await job
  if(error)throw error
+ updateMeter(95,"Assembling surface…")
  let group
  if(stream)group=mesh(mats)
  else if(mesh.size>25000000)group=(await largeMesh(mesh,mesh.size))(mats)
@@ -606,8 +638,9 @@ async function build(files){
  if(origin)group.userData.gis={origin,mesh:group,min:sourcePoint(box.min),max:sourcePoint(box.max),center:sourcePoint(box.getCenter(new T.Vector3()))}
  }
  manager.itemEnd('model');await ready
- if(failed)throw Error('A texture could not be decoded.')
+ if(failed){textureWarning='A texture could not be decoded. Showing available geometry.';group.traverse(o=>{for(const m of [].concat(o.material||[]))if(m.map&&!m.map.image)m.map=null})}
  group.traverse(o=>{for(const m of [].concat(o.material||[]))m.side=T.DoubleSide})
+ updateMeter(97,'Preparing materials…')
  show(group,obj.name,files[0].local?'LOCAL PREVIEW':'GOOGLE DRIVE')
  }finally{await job;dropDraft();if(model)model.visible=true;urls.forEach(url=>URL.revokeObjectURL(url))}
 }
@@ -687,7 +720,7 @@ async function load(initial=false){
  if(busy||openModel.disabled)return
  const {file,files,material}=selection(),folder=currentFolder
  busyUI(true)
- beginMeter();header=''
+ beginMeter();header='';textureWarning=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
  if(!initial)clearPin()
  $('go').disabled=$('local').disabled=$('share').disabled=true
@@ -699,10 +732,13 @@ async function load(initial=false){
  if(autoMap)toggleMap(true)
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id,...(material?{mtl:material}:{})}):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)
+ updateMeter(98,'Rendering 3D view…')
+ msg.textContent='Rendering the surface…'
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+ if(renderer.getContext().isContextLost())throw Error('Graphics context lost. Try a smaller model or another device.')
  updateMeter(100,'Model ready')
  $('share').disabled=!link
- msg.textContent=link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.'
+ msg.textContent=textureWarning||(link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.')
  }catch(e){$('amount').textContent='Loading stopped';if(!model)$('title').textContent='Unable to open model';msg.textContent=e.message}
  finally{busyUI(false)}
 }

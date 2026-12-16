@@ -35,6 +35,14 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 .layerRow .cadCard>details>summary{padding:1px 0;font-size:10px}
 
 .cadList button,.cadList input[type=search]{color:#123d37}.cadList .aciGrid button{margin:0;padding:0}.cadCard>label input,.cadQuick input{padding:0}.cadCard>input[type=color]{border-radius:2px}.cadList .cadCard>label{font-size:11px;font-weight:500}
+#layerList .layerRow:has(.cadQuick){grid-column:1/-1}
+#layers .cadCard>button{font-size:10px;line-height:14px;padding:0 2px;margin:0;border-radius:3px;height:18px;white-space:nowrap}
+#layers .cadCard>label{gap:3px;font:500 11px/14px system-ui}
+#layers .cadQuick button,#layers .cadTools button,#layers .cadCard details button{font-size:11px;padding:3px 6px;border-radius:4px;margin:0;white-space:nowrap}
+#layers .cadTools input{color:#173731;flex:1;padding:3px 7px;border-radius:4px}
+#layers .cadCard details .aciGrid button{padding:0;border:0;border-radius:2px}
+#layers .cadCard>details>summary{white-space:nowrap}
+#layers .cadQuick label{gap:4px}
 </style>
 <header><strong><span>◈</span> Orbit</strong><button id="jumpLayers" hidden>Layers</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
 <main>

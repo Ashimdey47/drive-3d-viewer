@@ -204,6 +204,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #pdfList:not([hidden]){border-left:2px solid #75e1bc;padding-left:7px;margin-bottom:9px}
 #pdfList button::before{content:'PDF';color:#98eacb;margin-right:9px;font-size:10px;letter-spacing:.5px}
 #stage #label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:none;letter-spacing:.04em;font-size:13px}
+#studio #cancelLoad{flex:none;padding:4px 10px;font-size:12px;color:#ffe6df;border:1px solid #b57a6e;background:#432a28;border-radius:6px}
+#studio #statusBar:has(#cancelLoad:not([hidden])) #msg{max-width:28%}
+#statusBar #bar{min-width:24px;flex:1}
+#statusBar #amount{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:36%}
+@media(max-width:620px){#studio #statusBar:has(#cancelLoad:not([hidden])) #msg{display:none}}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
@@ -264,7 +269,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </details>
 </div></div></div>
 <div id="statusBar"><p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
-<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div></div>
+<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><button id="cancelLoad" type="button" hidden>Cancel</button><span id="amount"></span></div></div>
 </main>
 <script>window.driveBrowserKey = "AIzaSyADO06-YrsszcZQdBAxL7txaDfDLDrf9xg";
 </script>
@@ -639,6 +644,7 @@ function fit(){
  homeDistance=camera.position.distanceTo(orbit.target);orbit.update();clearTimeout(detailTimer)
 }
 function show(obj,name,kind){
+ checkpoint()
  camera.far=100
  const box=obj.userData.frame||new T.Box3().setFromObject(obj), radius=box.getBoundingSphere(new T.Sphere()).radius
  if(!Number.isFinite(radius)||radius<=0)throw Error('The model has no usable geometry.')
@@ -794,7 +800,11 @@ function updateMeter(percent,detail){
  $('percent').textContent=percent+'%'
  $('amount').textContent=detail
 }
+let operation
+const checkpoint=()=>operation?.signal.throwIfAborted()
 function beginMeter(){
+ operation=new AbortController()
+ $('cancelLoad').hidden=false;$('cancelLoad').disabled=false
  meter={loaded:0,total:0,last:-1}
  updateMeter(0,'Reading file list…')
 }
@@ -841,12 +851,8 @@ async function ensureProjection(ctx){
  ctx.inspected=true
  const tifs=ctx.files.filter(f=>f!==primary&&/\.tiff?$/i.test(f.name))
  if(!tifs.length||tifs.length>12)return
- const results=[]
- for(const f of tifs){
+ const results=(await Promise.all(tifs.map(tifCode))).filter(Boolean)
  if(project!==ctx)return
- const code=await tifCode(f)
- if(code)results.push(code)
- }
  const codes=[...new Set(results)]
  if(codes.length>1){$('geoNote').textContent='Project grids use different zones. Confirm the projection for this file.';return}
  const guessed=codes[0]
@@ -907,17 +913,24 @@ const projectNames=new WeakMap()
 function projectTitle(){return projectNames.get(currentFolder)||'Google Drive'}
 async function drive(folder){
  if(!window.driveBrowserKey)throw Error('Drive key missing')
+ const cache=new Map()
+ let used=0
+ function remember(id,blob){
+ if(blob.size>96000000||cache.has(id))return
+ while(used+blob.size>96000000){const key=cache.keys().next().value;used-=cache.get(key).size;cache.delete(key)}
+ cache.set(id,blob);used+=blob.size
+ }
  const list=[],seen=new Set(),queue=[{...folder,path:''}]
- async function request(file,params,range){
+ async function request(file,params,range,signal){
  const url=new URL('https://www.googleapis.com/'+(params.alt==='media'?'download/':'')+'drive/v3/files'+(params.q?'':'/'+encodeURIComponent(file.id)))
  url.search=new URLSearchParams({...params,key:window.driveBrowserKey})
  const headers=file.resourceKey?{'X-Goog-Drive-Resource-Keys':file.id+'/'+file.resourceKey}:{}
  if(range)headers.Range=range
  let r
- try{r=await fetch(url,{headers})}catch{}
+ try{r=await fetch(url,{headers,signal})}catch{signal?.throwIfAborted()}
  if(params.alt==='media'&&(!r||r.status===404||r.status===400)){
  url.pathname=url.pathname.replace('/download/','/')
- try{r=await fetch(url,{headers})}catch{}
+ try{r=await fetch(url,{headers,signal})}catch{signal?.throwIfAborted()}
  }
  if(!r)throw Error('Transfer failed for '+(file.name||'Drive folder')+'. Check connectivity and retry.')
  if(!r.ok)throw Error('Drive '+r.status+' · Check shared access and download permissions for '+(file.name||'folder'))
@@ -928,33 +941,35 @@ async function drive(folder){
  async function visit(parent){
  let pageToken=''
  do{
- const r=await request(parent,{q:"'"+parent.id+"' in parents and trashed = false",fields:'nextPageToken,files(id,name,resourceKey,size,mimeType)',pageSize:1000,pageToken})
+ const r=await request(parent,{q:"'"+parent.id+"' in parents and trashed = false",fields:'nextPageToken,files(id,name,resourceKey,size,mimeType,thumbnailLink)',pageSize:1000,pageToken})
  const data=await r.json()
  for(const f of data.files){
  if(f.mimeType==='application/vnd.google-apps.folder'){queue.push({...f,path:parent.path+f.name+'/'});continue}
- const response=async range=>{
+ const response=async (range,signal=operation?.signal)=>{
+ signal?.throwIfAborted()
+ if(!range&&cache.has(f.id))return new Response(cache.get(f.id))
  const size=Number(f.size)
- if(range||size<16000000||!size)return request(f,{alt:'media'},range)
- const block=8388608,pending=[]
+ if(range||size<16000000||!size)return request(f,{alt:'media'},range,signal)
+ const block=4194304,pending=[]
  let offset=0
  async function piece(a,b){
  for(let i=0;i<3;i++){
  try{
- const r=await request(f,{alt:'media'},'bytes='+a+'-'+b)
- if(r.status===200&&a===0)return {full:r}
+ const r=await request(f,{alt:'media'},'bytes='+a+'-'+b,signal)
+ if(r.status===200){if(!a)return {full:r};await r.body.cancel();return {error:Error('Range unsupported')}}
  if(r.status!==206)throw Error('Range not supported')
  const bytes=new Uint8Array(await r.arrayBuffer())
  if(bytes.length!==b-a+1)throw Error('Incomplete range')
  return {bytes}
- }catch(e){if(i===2)return {error:Error(f.name+' · '+e.message)};await new Promise(ok=>setTimeout(ok,600*(i+1)))}
+ }catch(e){if(signal?.aborted)return {error:signal.reason};if(i===2)return {error:Error(f.name+' · '+e.message)};await new Promise(ok=>setTimeout(ok,600*(i+1)))}
  }
  }
- const first=await piece(0,block-1)
+ for(;offset<Math.min(size,block*4);offset+=block)pending.push(piece(offset,Math.min(size,offset+block)-1))
+ const first=await pending[0]
  if(first.full)return first.full
  if(first.error)throw first.error
- pending.push(first);offset=block
  return new Response(new ReadableStream({async pull(controller){
- while(pending.length<3&&offset<size){
+ while(pending.length<4&&offset<size){
  const end=Math.min(size,offset+block)
  pending.push(piece(offset,end-1));offset=end
  }
@@ -964,10 +979,12 @@ async function drive(folder){
  controller.enqueue(result.bytes)
  }}),{headers:{'Content-Type':f.mimeType}})
  }
- const read=async onProgress=>{const r=await response();if(!onProgress)return r.blob();let bytes=0;return new Response(r.body.pipeThrough(new TransformStream({transform(chunk,controller){bytes+=chunk.length;onProgress(bytes);controller.enqueue(chunk)}}))).blob()}
- list.push({id:f.id,mimeType:f.mimeType,path:parent.path,name:f.name,size:Number(f.size),raw:read,
+ const read=async (onProgress,signal=operation?.signal)=>{const r=await response(undefined,signal);if(!onProgress)return r.blob();let bytes=0;return new Response(r.body.pipeThrough(new TransformStream({transform(chunk,controller){bytes+=chunk.length;onProgress(bytes);controller.enqueue(chunk)}}))).blob()}
+ list.push({id:f.id,mimeType:f.mimeType,path:parent.path,name:f.name,size:Number(f.size),thumbnail:f.thumbnailLink,
+ remote:{url:'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media&key='+encodeURIComponent(window.driveBrowserKey),headers:f.resourceKey?{'X-Goog-Drive-Resource-Keys':f.id+'/'+f.resourceKey}:{}},
+ raw:async(fn,signal)=>{const blob=await read(fn,signal);remember(f.id,blob);return blob},
  range:async(a,b)=>{const r=await response('bytes='+a+'-'+b);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
- stream:async()=>track(await response(),meter),read:async()=>track(await response(),meter).blob()})
+ stream:async()=>track(await response(),meter),read:async()=>{const m=meter,signal=operation?.signal;const blob=await track(await response(undefined,signal),m).blob();signal?.throwIfAborted();remember(f.id,blob);return blob}})
  }
  pageToken=data.nextPageToken
  }while(pageToken)
@@ -1023,7 +1040,7 @@ async function* chunks(source){
  let carry='',bytes=0,last=0
  try{
  for(;;){
- const {done,value}=await reader.read()
+ const {done,value}=await reader.read();checkpoint()
  if(done)break
  bytes+=value.length;carry+=value
  if(carry.length<262144)continue
@@ -1216,6 +1233,7 @@ async function build(files){
  const [material]=await Promise.all([mtl.read().catch(()=>{textureWarning='Material unavailable. Showing geometry only.';return new Blob([])}),readCompanion(files,obj)])
  const manager=new T.LoadingManager(),urls=new Map()
  try{
+ checkpoint()
  const source=(await material.text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,prefix,path)=>prefix+path.trim().replace(/"([^"]+)"|'([^']+)'/g,'$1$2').replace(/\\ /g,' ').replace(/%20/gi,' '))
  targetFiles([obj,mtl,...files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))])
  for(const f of files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))){
@@ -1263,7 +1281,30 @@ async function build(files){
 const pick=$('modelPick'),matPick=$('matPick'),openModel=$('openModel')
 const isModel=f=>/\.(obj|glb|gltf|stl|ply|fbx|3ds)$/i.test(f.name)
 let inventory=[],currentFolder=null,busy=false
+$('cancelLoad').onclick=()=>{
+ if(!operation)return
+ $('cancelLoad').disabled=true
+ $('amount').textContent='Stopping…'
+ operation.abort()
+ if(pdfBack){pdfRender?.cancel();pdfJob?.destroy().catch(()=>{})}
+}
 function busyUI(state){
+ if(!state&&operation){
+ const stopped=operation.signal.aborted
+ operation=null;$('cancelLoad').hidden=true
+ if(stopped){
+ dropDraft()
+ if(pdfBack)closeDocument()
+ else{
+ if(model)model.visible=true
+ $('label').textContent=currentFolder?projectTitle():'Orbit'
+ $('title').textContent='Opening cancelled'
+ $('quality').textContent=''
+ }
+ $('loading').hidden=true;msg.textContent='Cancelled. Choose another file.'
+ reveal('sources');dirty=true
+ }
+ }
  busy=state
  for(const b of $('outputs').children)b.disabled=state
  for(const id of ['folder','go','local','modelPick','matPick','openModel'])$(id).disabled=state
@@ -1389,6 +1430,7 @@ function populate(files,initial){
 async function listModels(local,initial=false){
  if(busy)return
  if(pdfBack)closeDocument()
+ clearGrids();lastVector=null
  if(!initial)forget()
  $('chooser').hidden=true
  $('inventory').hidden=true
@@ -1490,6 +1532,7 @@ async function pointOutput(file){
  pos=new Float32Array(Math.ceil(total/step)*3)
  if(rgb)colors=new Float32Array(pos.length)
  for(let i=0;i<total;i+=step){
+ if(i%(step*100000)===0){await new Promise(ok=>setTimeout(ok,0));checkpoint()}
  const j=offset+i*stride,k=j+rgb
  add(v.getInt32(j,true)*scales[0]+shift[0],v.getInt32(j+4,true)*scales[1]+shift[1],v.getInt32(j+8,true)*scales[2]+shift[2],rgb?v.getUint16(k,true):0,rgb?v.getUint16(k+2,true):0,rgb?v.getUint16(k+4,true):0)
  }
@@ -1498,7 +1541,7 @@ async function pointOutput(file){
  const reader=blob.stream().pipeThrough(new TextDecoderStream()).getReader()
  let tail=''
  while(n<cap){
- const {value,done}=await reader.read()
+ const {value,done}=await reader.read();checkpoint()
  const lines=(tail+(value||'')).split(/\r?\n/);tail=done?'':lines.pop()
  for(const line of lines){
  const values=line.trim().split(/[,\s;]+/)
@@ -1539,6 +1582,7 @@ async function independent(file){
  projectHint=ctx.code
  row.group.userData.raster=row.elevation
  framed(file,row.group,geo)
+ $('quality').textContent=row.plan?'Preview · Zoom for HD':row.status.textContent
  ctx.refresh=()=>{
  const b=row.group.children[0].geometry.boundingBox
  Object.assign(geo,originInfo(abs(b.min),abs(b.max),orig))
@@ -1682,24 +1726,44 @@ async function openDocument(file,folder){
  msg.textContent='Opening '+file.name
  try{
  if(photo){
+ if(file.thumbnail){
+ const thumb=new Image()
+ thumb.referrerPolicy='no-referrer';thumb.alt=file.name+' preview'
+ thumb.style.cssText='max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain'
+ thumb.onload=()=>{if(serial===pdfSerial&&!photoView&&busy&&!operation?.signal.aborted)$('paper').replaceChildren(thumb)}
+ thumb.src=file.thumbnail
+ }
  const blob=await file.read()
  if(serial!==pdfSerial)return
  const img=new Image();img.alt=file.name
  img.src=photoUrl=URL.createObjectURL(blob)
- await img.decode()
+ operation.signal.addEventListener('abort',()=>img.removeAttribute('src'),{once:true})
+ await img.decode();checkpoint()
  if(serial!==pdfSerial)return
  photoView=img
  }else{
  const path=cdn+'pdfjs-dist@4.10.38/'
- const [lib,blob]=await Promise.all([import(path+'build/pdf.min.mjs'),file.read()])
+ const ranged=file.remote&&file.size>4000000
+ const [lib,blob]=await Promise.all([import(path+'build/pdf.min.mjs'),ranged?null:file.read()])
+ checkpoint()
  lib.GlobalWorkerOptions.workerSrc=path+'build/pdf.worker.min.mjs'
- updateMeter(96,'Preparing PDF…')
- pdfJob=lib.getDocument({data:new Uint8Array(await blob.arrayBuffer()),isEvalSupported:false,cMapUrl:path+'cmaps/',cMapPacked:true,standardFontDataUrl:path+'standard_fonts/'})
+ const opts={isEvalSupported:false,cMapUrl:path+'cmaps/',cMapPacked:true,standardFontDataUrl:path+'standard_fonts/'}
+ if(ranged){
+ pdfJob=lib.getDocument({...opts,url:file.remote.url,httpHeaders:file.remote.headers,rangeChunkSize:524288,disableStream:true,disableAutoFetch:true})
+ pdfJob.onProgress=({loaded})=>{if(serial===pdfSerial&&busy)updateMeter(Math.min(94,Math.floor(94*loaded/file.size)),'Reading PDF…')}
+ try{pdfDoc=await pdfJob.promise}catch(e){checkpoint();if(e.name==='PasswordException')throw e;await pdfJob.destroy().catch(()=>{})}
+ }
+ if(!pdfDoc){
+ const bytes=await (blob||await file.read()).arrayBuffer()
+ checkpoint();updateMeter(96,'Preparing PDF…')
+ pdfJob=lib.getDocument({...opts,data:new Uint8Array(bytes)})
  pdfDoc=await pdfJob.promise
+ }
+ checkpoint()
  if(serial!==pdfSerial)return
  $('pageNumber').max=pdfDoc.numPages
  }
- await showPage(1,1)
+ await showPage(1,1);checkpoint()
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id}):null
  if(link)history.replaceState(null,'',link)
  $('share').disabled=!link
@@ -1724,7 +1788,7 @@ async function load(initial=false){
  const {file,files,material}=selection(),folder=currentFolder
  if(docLists[outputType(file)])return openDocument(file,folder)
  busyUI(true)
- fullSources.clear();beginMeter();header='';textureWarning=''
+ clearGrids();fullSources.clear();beginMeter();header='';textureWarning=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
  disposeProject();$('jumpLayers').hidden=true
  if(!initial){clearPin();toggleMap(false)}
@@ -1737,13 +1801,13 @@ async function load(initial=false){
  $('zMode').value='drape'
  const standalone=!isModel(file)
  if(['Point cloud','DSM','DTM','GeoTIFF','Orthomosaic'].includes(outputType(file)))await readCompanion(inventory,file)
- if(!standalone)await build(files)
+ checkpoint();if(!standalone)await build(files)
  else{
  msg.textContent='Opening '+file.name+'…'
  const prepared=await independent(file)
  if(prepared){model.userData.prepared=prepared;$('zMode').value='original'}
  }
- attachProject(inventory);$("jumpLayers").hidden=!project
+ checkpoint();attachProject(inventory);$("jumpLayers").hidden=!project
  if(standalone&&project){$('layers').open=true;$('topView').click()}
  if(objects.some(o=>o.isPoints)){layer.value='height';layer.onchange();applySurvey()}
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
@@ -1756,7 +1820,7 @@ async function load(initial=false){
  updateMeter(98,'Rendering 3D view…')
  msg.textContent='Rendering the surface…'
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
- if(renderer.getContext().isContextLost())throw Error('Graphics context lost. Try a smaller model or another device.')
+ checkpoint();if(renderer.getContext().isContextLost())throw Error('Graphics context lost. Try a smaller model or another device.')
  updateMeter(100,'Model ready')
  $('share').disabled=!link
  msg.textContent=textureWarning||(link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.')
@@ -1984,7 +2048,9 @@ function cadConvert(db,dxf){
  return {labels,layers:[...layers.values()],aci,paths,note:Object.entries(counts).map(([k,v])=>k+' '+v).join(', ')}
 }
 async function readCad(ctx,file){
- const data=await (await rawFile(file)).arrayBuffer()
+ const deps=extOf(file)==='dxf'?library('dxf-parser@1.1.2/dist/dxf-parser.js'):fetch(cdn+'@mlightcad/libredwg-web@0.9.12/dist/libredwg-web.js',{signal:operation?.signal}).then(r=>r.blob()).catch(()=>{})
+ const [data]=await Promise.all([rawFile(file).then(blob=>blob.arrayBuffer()),deps])
+ if(ctx.staging)checkpoint()
  if(extOf(file)==='dxf'){
  await library('dxf-parser@1.1.2/dist/dxf-parser.js')
  return cadConvert(new window.DxfParser().parseSync(new TextDecoder().decode(data)),true)
@@ -1994,12 +2060,22 @@ async function readCad(ctx,file){
  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}))
  const worker=new Worker(url,{type:'module'});ctx.workers.add(worker)
  try{return await new Promise((ok,bad)=>{
+ if(ctx.staging){checkpoint();operation.signal.addEventListener('abort',()=>bad(new DOMException('Cancelled','AbortError')),{once:true})}
  worker.onmessage=e=>e.data.error?bad(Error(e.data.error)):ok(e.data)
  worker.onerror=e=>bad(Error(e.message||'DWG reader failed. Try exporting to DXF.'))
  worker.postMessage(data,[data])
  })}finally{ctx.workers.delete(worker);worker.terminate();URL.revokeObjectURL(url)}
 }
+let lastVector
 async function readPaths(ctx,f){
+ const key=String(ctx.code||'')
+ if(lastVector?.f===f&&lastVector.key===key&&lastVector.staging===!!ctx.staging){ctx.code=lastVector.code;return lastVector.result}
+ const result=await decodePaths(ctx,f)
+ if(ctx.staging){checkpoint();updateMeter(96,'Drawing features…');await new Promise(ok=>setTimeout(ok,0));checkpoint()}
+ lastVector={f,key,staging:!!ctx.staging,code:ctx.code,result}
+ return result
+}
+async function decodePaths(ctx,f){
  const ext=extOf(f),paths=[]
  if(['dwg','dxf'].includes(ext))return readCad(ctx,f)
  const blob=await rawFile(f)
@@ -2297,11 +2373,54 @@ function makeRow(ctx,f,custom){
 }
 
 
-async function raster(ctx,row,file){
+const grids=new Set()
+let gridTimer
+function clearGrids(){
+ clearTimeout(gridTimer)
+ for(const item of grids)item.controller.abort()
+ grids.clear()
+}
+orbit.addEventListener('change',()=>{
+ clearTimeout(gridTimer)
+ if(camera.position.distanceTo(orbit.target)<homeDistance*.76)gridTimer=setTimeout(async()=>{
+ for(const item of grids){
+ if(busy||item.running||!item.row.group.visible||!item.row.group.parent)continue
+ item.running=true
+ try{await item.upgrade();grids.delete(item)}
+ catch(e){if(!item.controller.signal.aborted)item.row.status.textContent='Preview · zoom again to retry detail'}
+ finally{item.running=false}
+ }
+ },280)
+})
+async function raster(ctx,row,file,reuse=null,signal=ctx.staging?operation?.signal:undefined){
+ let tif=reuse,remote=false
+ const check=()=>{signal?.throwIfAborted();if(!ctx.staging&&project!==ctx)throw new DOMException('Closed','AbortError')}
+ const full=async()=>{
+ const [blob]=await Promise.all([ctx.staging?file.read():file.raw?file.raw(n=>row.status.textContent='Downloading '+Math.floor(100*n/file.size)+'%',signal):rawFile(file),library('geotiff@2.1.3/dist-browser/geotiff.js')])
+ check()
+ return window.GeoTIFF.fromBlob(blob)
+ }
+ if(!tif&&file.remote&&file.size>24000000){
  await library('geotiff@2.1.3/dist-browser/geotiff.js')
- const blob=ctx.staging?await file.read():file.raw?await file.raw(n=>row.status.textContent='Downloading '+Math.floor(100*n/file.size)+'%'):await rawFile(file)
- if(!ctx.staging&&project!==ctx)return
- const tif=await window.GeoTIFF.fromBlob(blob)
+ check()
+ try{
+ if(ctx.staging)updateMeter(2,'Checking raster previews…')
+ tif=await window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,blockSize:524288,cacheSize:96},signal)
+ const base=await tif.getImage(),small=await tif.getImage(1)
+ if(small.getWidth()>=base.getWidth()||small.getSamplesPerPixel()!==base.getSamplesPerPixel())throw Error('No overview')
+ remote=true
+ }catch{check();tif=null}
+ }
+ if(!tif)tif=await full()
+ check()
+ try{return await renderRaster(ctx,row,file,tif,!!reuse,signal,check)}
+ catch(e){
+ check()
+ if(!remote||row.group.children.length)throw e
+ return renderRaster(ctx,row,file,await full(),false,signal,check)
+ }
+}
+async function renderRaster(ctx,row,file,tif,detail,signal,check){
  let image=await tif.getImage()
  const [left,bottom,right,top]=image.getBoundingBox(),keys=image.getGeoKeys()||{}
  const projected=keys.ProjectedCSTypeGeoKey
@@ -2324,24 +2443,63 @@ async function raster(ctx,row,file){
  const midpoint=convert((left+right)/2,(bottom+top)/2)
  if(Math.abs(midpoint[0]-center[0])>Math.abs(right-left)+(max[0]-min[0])||Math.abs(midpoint[1]-center[1])>Math.abs(top-bottom)+(max[1]-min[1]))throw Error('Raster and survey extents do not overlap')
  const photo=image.getSamplesPerPixel()>=3
- const limit=photo?2048:480
+ const limit=photo?Math.min(renderer.capabilities.maxTextureSize,detail?4096:1024):(detail?896:320)
+ const original=image,largest=Math.max(image.getWidth(),image.getHeight())
  const noData=image.getGDALNoData()
  const count=await tif.getImageCount()
  for(let i=1;i<count;i++){
  const overview=await tif.getImage(i)
- if(overview.getSamplesPerPixel()===image.getSamplesPerPixel()&&overview.getWidth()>=limit&&overview.getWidth()<image.getWidth())image=overview
+ check()
+ if(overview.getSamplesPerPixel()!==original.getSamplesPerPixel())continue
+ const span=Math.max(overview.getWidth(),overview.getHeight())
+ if(span>=limit*(detail?1:.65)&&span<Math.max(image.getWidth(),image.getHeight()))image=overview
  }
  const W=image.getWidth(),H=image.getHeight()
  const ratio=Math.min(1,limit/Math.max(W,H)),w=Math.max(2,Math.round(W*ratio)),h=Math.max(2,Math.round(H*ratio))
  const out=photo?new Uint8Array(w*h*4):new Float32Array(w*h)
  const samples=photo?(image.getSamplesPerPixel()===4?[0,1,2,3]:[0,1,2]):[0]
  const rows=Math.max(1,Math.floor(5000000/(W*samples.length)*ratio))
+ check()
+ if(!detail&&largest>limit){
+ row.plan=()=>{
+ const controller=new AbortController()
+ const item={controller,row,async upgrade(){
+ const label=ctx.staging?$('quality'):row.status
+ label.textContent='Preparing HD…'
+ const next={group:new T.Group(),note:document.createElement('div'),status:document.createElement('div')}
+ const tmp={...ctx}
+ try{
+ await raster(tmp,next,file,tif,controller.signal)
+ controller.signal.throwIfAborted()
+ const obj=row.group.children[0],hi=next.group.children[0]
+ if(!obj||!hi)return
+ if(photo){
+ obj.material.map.dispose();obj.material.map=hi.material.map;hi.material.map=null;obj.material.needsUpdate=true
+ }else{
+ const previous=row.note.querySelector('select'),select=next.note.querySelector('select')
+ if(previous&&select){select.value=previous.value;select.onchange()}
+ obj.geometry.dispose();obj.geometry=hi.geometry;hi.geometry=null
+ row.elevation=next.elevation
+ if(ctx.staging){model.userData.raster=row.group.userData.raster=row.elevation;levels()}
+ if(project)project.sampler=null
+ row.setScale=next.setScale
+ }
+ row.status.textContent=next.status.textContent.replace('preview','HD')
+ label.textContent=row.status.textContent
+ dirty=true
+ }finally{clearGroup(next.group)}
+ }}
+ grids.add(item)
+ }
+ }
  let lo=Infinity,hi=-Infinity
  for(let y=0;y<h;y+=rows){
  if(!ctx.staging&&project!==ctx)return
  const end=Math.min(h,y+rows)
  row.status.textContent='Decoding '+Math.floor(y*100/h)+'%'
- const data=await image.readRasters({window:[0,Math.floor(y*H/h),W,Math.floor(end*H/h)],width:w,height:end-y,samples,interleave:true})
+ check()
+ if(ctx.staging&&!detail)updateMeter(Math.max($('bar').value,Math.floor(95*y/h)),'Decoding raster…')
+ const data=await image.readRasters({signal,window:[0,Math.floor(y*H/h),W,Math.floor(end*H/h)],width:w,height:end-y,samples,interleave:true})
  for(let i=0;i<(end-y)*w;i++){
  const k=y*w+i
  if(photo){
@@ -2353,7 +2511,7 @@ async function raster(ctx,row,file){
  out[k]=v;lo=Math.min(lo,v);hi=Math.max(hi,v)
  }
  }
- if(y%5===0)await new Promise(r=>setTimeout(r,0))
+ await new Promise(r=>setTimeout(r,0));check()
  }
  if(photo){
  const texture=new T.DataTexture(out,w,h,T.RGBAFormat);texture.colorSpace=T.SRGBColorSpace
@@ -2361,7 +2519,7 @@ async function raster(ctx,row,file){
  const z=ctx.staging?0:min[2]-Math.max(.5,(max[2]-min[2])*.015)
  const plane=quad(ctx,texture,[[left,top],[right,top],[left,bottom],[right,bottom]].map(p=>convert(...p)),z)
  row.group.add(plane)
- row.status.textContent='Orthomosaic · '+w+' × '+h+' preview'
+ row.status.textContent='Orthomosaic · '+w+' × '+h+(detail?' HD':' preview');row.plan?.()
  if(ctx.staging)return
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Drape over survey')
  b.onchange=()=>{
@@ -2403,7 +2561,11 @@ async function raster(ctx,row,file){
  row.status.textContent=(lo*s).toFixed(2)+' – '+(hi*s).toFixed(2)+' m · '+w+' × '+h+' surface'+(inferred&&s===.01?' · cm inferred, verify':'')
  dirty=true
  }
- units.onchange=()=>{updateScale();ctx.refresh?.()};updateScale()
+ row.setScale=value=>{units.value=value;updateScale();return row.elevation}
+ units.onchange=()=>{
+ row.elevation=row.setScale(units.value)
+ if(!detail)ctx.refresh?.()
+ };updateScale();row.plan?.()
  if(ctx.staging){el(row.note,'div','Check the vertical units against your original survey before measuring.');return}
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Show above survey')
  b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}

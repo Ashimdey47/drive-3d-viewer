@@ -14,7 +14,8 @@
 <input type="file" multiple hidden id="files" accept=".obj,.mtl,.png,.jpg,.jpeg,.webp">
 <details><summary>How to share a model</summary><p>Keep one OBJ, one MTL and its JPG, PNG or WebP textures together in a dedicated folder. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Paste the folder URL above, check the preview and copy the client link.</p></details>
 </main>
-<script src="config.js"></script>
+<script>window.driveBrowserKey = "AIzaSyADO06-YrsszcZQdBAxL7txaDfDLDrf9xg";
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as T from 'three'
@@ -122,7 +123,7 @@ async function load(local){
  history.replaceState(null,'',link||location.pathname)
  $('share').disabled=!link
  msg.textContent=link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.'
- }catch(e){msg.textContent=e.message}
+ }catch(e){if(!model)$('title').textContent='Unable to open model';msg.textContent=e.message}
  finally{$('go').disabled=$('local').disabled=false}
 }
 $('form').onsubmit=e=>{e.preventDefault();load()}
@@ -132,6 +133,8 @@ $('files').onchange=e=>{if(e.target.files.length)load([...e.target.files].map(f=
 $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link);msg.textContent='Client link copied.'}catch{prompt('Copy this client link',link)}}
 const p=new URLSearchParams(location.hash.slice(1))
 if(p.get('id')){
+ $('label').textContent='GOOGLE DRIVE'
+ $('title').textContent='Loading model…'
  $('folder').value='https://drive.google.com/drive/folders/'+encodeURIComponent(p.get('id'))+'?resourcekey='+encodeURIComponent(p.get('resourceKey')||'')
  load()
 }else{

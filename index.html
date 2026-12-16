@@ -23,8 +23,9 @@ import {OrbitControls} from 'addons/controls/OrbitControls.js'
 import {OBJLoader} from 'addons/loaders/OBJLoader.js'
 import {MTLLoader} from 'addons/loaders/MTLLoader.js'
 const $=id=>document.getElementById(id), stage=$('stage'), msg=$('msg'), scene=new T.Scene(), camera=new T.PerspectiveCamera(40,1,.01,100)
-const renderer=new T.WebGLRenderer({antialias:true,alpha:true})
-renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+const renderer=new T.WebGLRenderer({antialias:false,alpha:true})
+renderer.setPixelRatio(1)
+renderer.domElement.addEventListener('webglcontextlost',()=>{msg.textContent='Graphics memory exhausted. Close other tabs and reload.'})
 stage.append(renderer.domElement)
 const orbit=new OrbitControls(camera,renderer.domElement)
 orbit.enableDamping=true
@@ -47,13 +48,16 @@ function show(obj,name,kind){
  model.traverse(o=>{o.geometry?.dispose();for(const m of [].concat(o.material||[])){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose()}})
  }
  model=obj;obj.scale.setScalar(1/radius);obj.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-1/radius)
- scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit()
+ dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit()
 }
 new ResizeObserver(()=>{
  camera.aspect=stage.clientWidth/stage.clientHeight;camera.updateProjectionMatrix()
  renderer.setSize(stage.clientWidth,stage.clientHeight,false);fit()
 }).observe(stage)
-renderer.setAnimationLoop(()=>{orbit.update();renderer.render(scene,camera)})
+let dirty=true
+orbit.addEventListener('change',()=>dirty=true)
+new ResizeObserver(()=>dirty=true).observe(stage)
+renderer.setAnimationLoop(()=>{orbit.update();if(dirty){renderer.render(scene,camera);dirty=false}})
 $('fit').onclick=fit
 $('spin').onclick=()=>{$('spin').setAttribute('aria-pressed',orbit.autoRotate=!orbit.autoRotate)}
 $('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await stage.requestFullscreen()}catch{msg.textContent='Full screen is unavailable in this browser.'}}
@@ -84,6 +88,82 @@ async function drive(folder){
  return list.map(f=>({name:f.name,read:async()=> (await request(f,{alt:'media'})).blob()}))
 }
 const base=s=>s.replace(/\\/g,'/').split('/').pop().toLowerCase()
+
+async function textureBlob(file){
+ const blob=await file.read()
+ if(!/\.jpe?g$/i.test(file.name)||blob.size<4000000)return blob
+ msg.textContent='Preparing a smaller texture for this device…'
+ const view=new DataView(await blob.slice(0,1048576).arrayBuffer())
+ let w,h
+ for(let i=2;i+10<view.byteLength&&view.getUint8(i)===255;){
+ const type=view.getUint8(i+1)
+ if([192,193,194].includes(type)){h=view.getUint16(i+5);w=view.getUint16(i+7);break}
+ i+=2+view.getUint16(i+2)
+ }
+ if(!w||Math.max(w,h)<=4096)return blob
+ const s=4096/Math.max(w,h),width=Math.max(1,Math.round(w*s)),height=Math.max(1,Math.round(h*s))
+ const img=await createImageBitmap(blob,{resizeWidth:width,resizeHeight:height,resizeQuality:'low'})
+ const canvas=document.createElement('canvas')
+ canvas.width=width;canvas.height=height
+ canvas.getContext('2d').drawImage(img,0,0,width,height);img.close()
+ const out=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.94))
+ canvas.width=1
+ return out
+}
+async function largeMesh(blob,mats){
+ let pos=new Float32Array(3*1048576),uv=new Float32Array(2*1048576),xyz=new Float32Array(9*1048576),tex=new Float32Array(6*1048576)
+ let nv=0,nt=0,n=0,mat='',start=0,origin,hasUV=false
+ const geo=new T.BufferGeometry(),materials=[]
+ function grow(a){const b=new Float32Array(a.length*2);b.set(a);return b}
+ function finish(){
+ if(n===start)return
+ const m=mats.materialsInfo[mat]?mat:Object.keys(mats.materialsInfo)[0]
+ const material=m?mats.create(m):new T.MeshPhongMaterial()
+ if(material.map){material.color.set(0xffffff);material.specular.set(0x000000)}
+ geo.addGroup(start,n-start,materials.length);materials.push(material);start=n
+ }
+ function vertex(v){
+ const parts=v.split('/'),i=(+parts[0]<0?nv+Number(parts[0]):+parts[0]-1)*3
+ if(n*3>=xyz.length){xyz=grow(xyz);tex=grow(tex)}
+ for(let k=0;k<3;k++)xyz[n*3+k]=pos[i+k]
+ if(parts[1]){
+ const t=(+parts[1]<0?nt+Number(parts[1]):+parts[1]-1)*2
+ tex[n*2]=uv[t];tex[n*2+1]=uv[t+1];hasUV=true
+ }
+ n++
+ }
+ let carry=''
+ for(let offset=0;offset<blob.size;offset+=1048576){
+ const end=Math.min(blob.size,offset+1048576)
+ const lines=(carry+await blob.slice(offset,end).text()+(end===blob.size?'\n':'')).split('\n')
+ carry=lines.pop()
+ for(const raw of lines){
+ const line=raw.trim()
+ if(!/^(v|vt|f|usemtl)\s/.test(line))continue
+ const a=line.split(/\s+/)
+ if(a[0]==='v'){
+ if(!origin)origin=a.slice(1,4).map(Number)
+ if(nv*3>=pos.length)pos=grow(pos)
+ for(let k=0;k<3;k++)pos[nv*3+k]=+a[k+1]-origin[k]
+ nv++
+ }else if(a[0]==='vt'){
+ if(nt*2>=uv.length)uv=grow(uv)
+ uv[nt*2]=+a[1];uv[nt*2+1]=+a[2];nt++
+ }else if(a[0]==='usemtl'){finish();mat=line.slice(6).trim()}
+ else for(let j=3;j<a.length&&!a[j].startsWith('#');j++){vertex(a[1]);vertex(a[j-1]);vertex(a[j])}
+ }
+ msg.textContent='Building mesh · '+Math.round(end/blob.size*100)+'%'
+ }
+ finish()
+ geo.setAttribute('position',new T.BufferAttribute(xyz.subarray(0,n*3),3))
+ if(hasUV)geo.setAttribute('uv',new T.BufferAttribute(tex.subarray(0,n*2),2))
+ geo.computeVertexNormals()
+ const mesh=new T.Mesh(geo,materials)
+ const size=new T.Vector3();geo.computeBoundingBox();geo.boundingBox.getSize(size)
+ if(size.z<Math.min(size.x,size.y))mesh.rotation.x=-Math.PI/2
+ const group=new T.Group();group.add(mesh);return group
+}
+
 async function build(files){
  const one=ext=>{
  const matches=files.filter(f=>base(f.name).endsWith(ext))
@@ -91,13 +171,14 @@ async function build(files){
  return matches[0]
  }
  const obj=one('.obj'),mtl=one('.mtl')
+ msg.textContent='Loading geometry from Drive or local files…'
  const [mesh,material]=await Promise.all([obj.read(),mtl.read()])
  const manager=new T.LoadingManager(),urls=new Map()
  try{
  const source=await material.text()
  for(const f of files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))){
  if(urls.has(base(f.name)))throw Error('Duplicate texture name: '+f.name)
- urls.set(base(f.name),URL.createObjectURL(await f.read()))
+ urls.set(base(f.name),URL.createObjectURL(await textureBlob(f)))
  }
  manager.setURLModifier(s=>{const url=urls.get(base(s));if(!url)throw Error('Missing texture: '+base(s));return url})
  let done,failed=false
@@ -106,7 +187,7 @@ async function build(files){
  manager.itemStart('model')
  const mats=new MTLLoader(manager).parse(source,'')
  mats.preload()
- const group=new OBJLoader(manager).setMaterials(mats).parse(await mesh.text())
+ const group=mesh.size>25000000?await largeMesh(mesh,mats):new OBJLoader(manager).setMaterials(mats).parse(await mesh.text())
  manager.itemEnd('model');await ready
  if(failed)throw Error('A texture could not be decoded.')
  group.traverse(o=>{for(const m of [].concat(o.material||[]))m.side=T.DoubleSide})

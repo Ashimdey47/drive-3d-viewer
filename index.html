@@ -229,7 +229,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="measure" hidden><div id="result" role="status"></div>
 <label>Source unit <select id="unit"><option value="u">Model unit</option><option value="m" selected>Metre</option><option value="ft">Foot</option><option value="cm">Centimetre</option><option value="mm">Millimetre</option></select></label>
 <select id="axis" aria-label="Vertical axis in viewer"><option value="y">Y up</option><option value="z">Z up</option></select>
-<button id="undo">Undo</button><button id="clear">Clear</button></div><nav><button id="fit">Reset</button><button id="spin" aria-pressed="false">Auto rotate</button><button id="full">Full screen</button></nav></section>
+<button id="undo">Undo</button><button id="clear">Clear</button></div><nav><button id="fit">Reset</button><button id="cloudView" hidden>Survey extent</button><button id="spin" aria-pressed="false">Auto rotate</button><button id="full">Full screen</button></nav></section>
 <div id="docView" hidden><div id="docBar"><b id="docTitle"></b>
 <button id="prevPage" aria-label="Previous page">‹</button><input type="number" min="1" id="pageNumber" aria-label="Page number" value="1"><span id="pageCount"></span><button id="nextPage" aria-label="Next page">›</button>
 <button id="pdfOut" aria-label="Zoom out">−</button><button id="pdfZoom" title="Fit page">100%</button><button id="pdfIn" aria-label="Zoom in">+</button>
@@ -650,6 +650,7 @@ function fit(){
 }
 function show(obj,name,kind){
  checkpoint()
+ camera.near=.01;$('cloudView').hidden=true
  camera.far=100
  const box=obj.userData.frame||new T.Box3().setFromObject(obj), radius=box.getBoundingSphere(new T.Sphere()).radius
  if(!Number.isFinite(radius)||radius<=0)throw Error('The model has no usable geometry.')
@@ -1037,7 +1038,7 @@ async function drive(folder){
  }while(pageToken)
  }
  while(queue.length){
- const batch=queue.splice(0,4).filter(f=>!seen.has(f.id))
+ const batch=queue.splice(0,7).filter(f=>!seen.has(f.id))
  batch.forEach(f=>seen.add(f.id))
  msg.textContent='Scanning Drive · '+seen.size+' folders · '+list.length+' files'
  await Promise.all(batch.map(visit))
@@ -1581,13 +1582,21 @@ async function sampledLAS(file){
  geometry.boundingBox=new T.Box3(new T.Vector3(...min.map((x,i)=>x-geo.origin[i])),new T.Vector3(...max.map((x,i)=>x-geo.origin[i])))
  geometry.boundingSphere=geometry.boundingBox.getBoundingSphere(new T.Sphere())
  geometry.setDrawRange(0,0)
- let populated=0,last=0
- function append(data){
+ let populated=0,last=0,gridMode=false,section=false,firstPatch=null
+ function append(data,full,index){
+ if(full&&!gridMode){gridMode=true;populated=0;slots.fill(0)}
+ const patch=!full&&index===0?[]:null
  const xs=side/dx,ys=side/dy
  for(let j=0;j+stride<=data.byteLength;j+=stride){
  const x=data.getInt32(j,true)*scales[0]+shift[0],y=data.getInt32(j+4,true)*scales[1]+shift[1],z=data.getInt32(j+8,true)*scales[2]+shift[2]
  if(Math.abs(x)>dx/2+.01||Math.abs(y)>dy/2+.01||Math.abs(z)>(max[2]-min[2])/2+.01)continue
  const i=Math.min(side-1,Math.max(0,Math.floor(x*xs+side/2))),k=Math.min(side-1,Math.max(0,Math.floor(y*ys+side/2)))
+ if(patch)patch.push([x,y,z])
+ let dest
+ if(!gridMode){
+ if(populated>=capacity)continue
+ dest=populated++
+ }else{
  const cell=(k*side+i)*2
  let slot=cell
  if(slots[cell]){
@@ -1602,7 +1611,9 @@ async function sampledLAS(file){
  }
  }
  if(!slots[slot])slots[slot]=++populated
- const p=(slots[slot]-1)*3
+ dest=slots[slot]-1
+ }
+ const p=dest*3
  pos[p]=x;pos[p+1]=y;pos[p+2]=z
  if(colors){
  const a=data.getUint16(j+rgb,true),b=data.getUint16(j+rgb+2,true),c=data.getUint16(j+rgb+4,true)
@@ -1610,9 +1621,31 @@ async function sampledLAS(file){
  colors[p]=a/div;colors[p+1]=b/div;colors[p+2]=c/div
  }
  }
+ if(patch?.length){
+ const median=[0,1,2].map(k=>patch.map(p=>p[k]).sort((a,b)=>a-b)[patch.length>>1])
+ const distances=patch.map(p=>Math.hypot(p[0]-median[0],p[1]-median[1])).sort((a,b)=>a-b)
+ firstPatch={median,radius:Math.max(1,distances[Math.floor(distances.length*.85)])}
+ }
+ }
+ function view(detail){
+ section=!!(detail&&firstPatch&&!gridMode)
+ camera.near=section ? .00001 : .001
+ camera.updateProjectionMatrix()
+ $('cloudView').hidden=!firstPatch||gridMode
+ $('cloudView').textContent=section?'Survey extent':'Detail view'
+ if(section){
+ group.updateWorldMatrix(true,false)
+ const focus=group.localToWorld(new T.Vector3(...firstPatch.median))
+ const dist=Math.max(.0002,3.7*firstPatch.radius/scale/Math.min(1,stage.clientWidth/stage.clientHeight))
+ orbit.target.copy(focus)
+ camera.position.copy(focus).add(new T.Vector3(0,dist,dist*.0001))
+ orbit.update();dirty=true
+ }else{fit();if(project)$('topView').click()}
+ report()
  }
  function report(){
- $('quality').textContent=populated.toLocaleString()+' displayed · '+count.toLocaleString()+' source points'
+ $('quality').textContent=(gridMode?'Grid':section?'Detail sample':'Partial survey')+' · '+populated.toLocaleString()+' points'
+ $('quality').title=count.toLocaleString()+' source records. Preview samples only. Scan all for survey coverage.'
  }
  function flush(force=false){
  if(!force&&performance.now()-last<650)return
@@ -1624,7 +1657,8 @@ async function sampledLAS(file){
  if(group.parent)report()
  dirty=true
  }
- const batches=512,length=Math.max(1,Math.min(Math.floor(count/batches),Math.floor(262144/stride)))
+ const batches=512,length=Math.max(1,Math.min(Math.floor(count/batches),Math.floor(196608/stride)))
+ const dense=Math.min(Math.floor(count/32),Math.floor(1048576/stride))
  const order=Array.from({length:batches},(_,i)=>parseInt(i.toString(2).padStart(9,'0').split('').reverse().join(''),2)^16)
  const previewDone=new Set(),scanDone=new Set(),chunk=Math.max(1,Math.floor(8388608/stride)),scanCount=Math.ceil(count/chunk)
  async function run(full,end,s){
@@ -1635,8 +1669,9 @@ async function sampledLAS(file){
  await gate(s)
  while(next<end&&done.has(next))next++
  if(next>=end)return
- const index=next++,first=full?index*chunk:Math.floor((order[index]+.5)*count/batches-length/2)
- const n=full?Math.min(count-first,chunk):length
+ const index=next++
+ const first=full?index*chunk:index<8?Math.floor(count/2)+index*dense:Math.floor((order[index]+.5)*count/batches-length/2)
+ const n=full?Math.min(count-first,chunk):index<8?dense:length
  const a=offset+first*stride,b=a+n*stride-1
  let buf
  for(let attempt=0;attempt<3;attempt++){
@@ -1648,7 +1683,8 @@ async function sampledLAS(file){
  }catch(e){s.throwIfAborted();if(attempt===2)throw e;await new Promise(ok=>setTimeout(ok,500*(attempt+1)))}
  }
  await gate(s)
- append(new DataView(buf));done.add(index);flush()
+ append(new DataView(buf),full,index);done.add(index);flush()
+ if(full&&done.size===1)view(false)
  updateMeter(Math.floor((end===16?94:100)*done.size/end),(full?'Full scan ':'Preview ')+done.size+' / '+end)
  if(file.local)await new Promise(ok=>setTimeout(ok,0))
  }
@@ -1660,7 +1696,7 @@ async function sampledLAS(file){
  if(!populated)throw Error('No points inside the LAS header bounds.')
  framed(file,group,geo)
  report()
- cloudTask={file,report,run,flush,scanCount,scanDone,previewDone,auto:true,target:128}
+ cloudTask={file,report,run,flush,scanCount,scanDone,previewDone,auto:true,target:128,view,get section(){return section}}
 }
 function offerScan(){
  const task=cloudTask
@@ -1675,11 +1711,13 @@ function offerScan(){
  $('pauseLoad').hidden=false;$('pauseLoad').textContent='Continue'
  }
 }
+$('cloudView').onclick=()=>cloudTask?.view(!cloudTask.section)
+$('fit').onclick=()=>cloudTask?cloudTask.view(false):fit()
 let moreCloudTimer
 orbit.addEventListener('change',()=>{
  clearTimeout(moreCloudTimer)
  const task=cloudTask
- if(!task||!task.auto||task.scanDone.size||camera.position.distanceTo(orbit.target)>homeDistance*.72)return
+ if(!task||busy||!task.auto||task.scanDone.size||camera.position.distanceTo(orbit.target)>homeDistance*.72)return
  moreCloudTimer=setTimeout(()=>{
  if(task!==cloudTask||!task.auto||task.scanDone.size||pdfBack||busy)return
  task.target=512
@@ -1689,7 +1727,7 @@ orbit.addEventListener('change',()=>{
 async function startCloud(full){
  const task=cloudTask
  if(!task||busy||background||pdfBack)return
- if(full)task.auto=false
+ if(full){task.auto=false;dockVisible(false)}
  const ctrl=background=new AbortController()
  startControls(ctrl)
  const total=full?task.scanCount:task.target,done=full?task.scanDone:task.previewDone
@@ -1698,7 +1736,7 @@ async function startCloud(full){
  try{
  await task.run(full,total,ctrl.signal)
  if(background!==ctrl)return
- updateMeter(100,full?'All records scanned':'Sampled preview')
+ updateMeter(100,full?'All records scanned':'Partial survey · sample only')
  msg.textContent=full?'Grid shows low and high points per cell.':'Partial coverage · scan all for more'
  }catch(e){
  if(background!==ctrl)return
@@ -2031,7 +2069,7 @@ async function load(initial=false){
  if(project&&standalone)reveal('layers')
  if(cloudTask){
  dockVisible(false)
- fit();if(project)$('topView').click()
+ fit();cloudTask.view(true)
  }
  $('quality').title=file.name
  if(project&&!project.code&&['Point cloud','DSM','DTM','GeoTIFF'].includes(outputType(file)))await ensureProjection(project)

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 2.2</title>
+<title>Orbit • 3D model viewer · 2.3</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -426,6 +426,19 @@ import {OrbitControls} from 'addons/controls/OrbitControls.js'
 import {OBJLoader} from 'addons/loaders/OBJLoader.js'
 import {MTLLoader} from 'addons/loaders/MTLLoader.js'
 const $=id=>document.getElementById(id), stage=$('stage'), msg=$('msg'), scene=new T.Scene(), camera=new T.PerspectiveCamera(40,1,.01,100)
+// Keep mobile peak allocations bounded, including iPads using a desktop user agent.
+const lite=new URLSearchParams(location.search).get('lite')==='1'||/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&(/Mac/.test(navigator.platform)||matchMedia('(pointer:coarse)').matches))
+const meshThreshold=lite?4000000:25000000
+const tileOptions=lite?{blockSize:1048576,cacheSize:6}:{blockSize:131072,cacheSize:160}
+const interruptedKey='orbit-loading'
+function loadingMarker(id){
+ if(!lite)return
+ try{if(id)sessionStorage.setItem(interruptedKey,id);else sessionStorage.removeItem(interruptedKey)}catch{}
+}
+function interrupted(id){
+ try{return lite&&id&&sessionStorage.getItem(interruptedKey)===id}catch{return false}
+}
+window.addEventListener('pagehide',()=>loadingMarker(null))
 const renderer=new T.WebGLRenderer({antialias:false,alpha:true})
 renderer.setPixelRatio(1)
 renderer.domElement.addEventListener('webglcontextlost',()=>{msg.textContent='Graphics memory exhausted. Close other tabs and reload.'})
@@ -1027,7 +1040,7 @@ function textureSetup(){
  const src=fullSources.get(t.image.currentSrc||t.image.src)
  if(src)t.userData.detail=src
  t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true
- $('quality').textContent=src?'Preview · Zoom for HD':'Original · '+t.image.width+' × '+t.image.height
+ $('quality').textContent=src?'Preview · Zoom for HD':(lite?'Mobile · ':'Original · ')+t.image.width+' × '+t.image.height
  }
 }
 function requestDetail(){
@@ -1080,9 +1093,9 @@ function paint(){
  let s
  if(type==='height'){
  s=elevationMaterial(m.isPointsMaterial)
- }else if(type==='normal')s=new T.MeshNormalMaterial()
+ }else if(type==='normal')s=new T.MeshNormalMaterial({flatShading:lite})
  else if(type==='wire')s=new T.MeshBasicMaterial({color:0x80e8cd,wireframe:true})
- else if(type==='clay')s=new T.MeshStandardMaterial({color:0xb4c0c1})
+ else if(type==='clay')s=new T.MeshStandardMaterial({color:0xb4c0c1,flatShading:lite})
  else{
  const map=type==='map'?m.map:chosen
  s=new T.MeshBasicMaterial({map:map||null,color:map?0xffffff:m.color||0xdddddd,vertexColors:!map&&!!m.vertexColors})
@@ -1165,16 +1178,20 @@ function fit(){
  camera.position.set(1,.65,2).normalize().multiplyScalar(lastFrame||4)
  homeDistance=camera.position.distanceTo(orbit.target);orbit.update();clearTimeout(detailTimer)
 }
+function releaseModel(){
+ if(!model)return
+ restore();scene.remove(model)
+ model.traverse(o=>{o.geometry?.dispose();for(const m of [].concat(o.material||[])){for(const v of Object.values(m))if(v?.isTexture){v.image?.close?.();v.dispose()};m.dispose()}})
+ model=null;objects=[];originals=[];ref=null;chosen=null
+ $('swatches').replaceChildren();renderer.renderLists.dispose();dirty=true
+}
 function show(obj,name,kind){
  checkpoint()
  camera.near=.01;$('cloudView').hidden=true
  camera.far=100
  const box=obj.userData.frame||new T.Box3().setFromObject(obj), radius=box.getBoundingSphere(new T.Sphere()).radius
  if(!Number.isFinite(radius)||radius<=0)throw Error('The model has no usable geometry.')
- if(model){
- restore();scene.remove(model)
- model.traverse(o=>{o.geometry?.dispose();for(const m of [].concat(o.material||[])){for(const v of Object.values(m))if(v?.isTexture){v.image?.close?.();v.dispose()};m.dispose()}})
- }
+ if(model)releaseModel()
  priorSurface='';bands=null;baseY=box.getCenter(new T.Vector3()).y
  scale=radius;model=obj;obj.scale.setScalar(1/radius);obj.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-1/radius)
  dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit();inspect();syncSizes();applySizes();readGIS(obj);levels();resetMeasure()
@@ -1494,7 +1511,7 @@ async function drive(folder,earlyId){
  const cache=new Map()
  let used=0
  function remember(id,blob){
- if(blob.size>96000000||cache.has(id))return
+ if(lite||blob.size>96000000||cache.has(id))return
  while(used+blob.size>96000000){const key=cache.keys().next().value;used-=cache.get(key).size;cache.delete(key)}
  cache.set(id,blob);used+=blob.size
  }
@@ -1529,7 +1546,7 @@ async function drive(folder,earlyId){
  if(!range&&cache.has(f.id))return new Response(cache.get(f.id))
  const size=Number(f.size)
  if(range||size<16000000||!size)return request(f,{alt:'media'},range,signal)
- const block=4194304,pending=[]
+ const block=lite?524288:4194304,parallel=lite?2:4,pending=[]
  let offset=0
  async function piece(a,b){
  for(let i=0;i<3;i++){
@@ -1543,12 +1560,12 @@ async function drive(folder,earlyId){
  }catch(e){if(signal?.aborted)return {error:signal.reason};if(i===2)return {error:Error(f.name+' · '+e.message)};await new Promise(ok=>setTimeout(ok,600*(i+1)))}
  }
  }
- for(;offset<Math.min(size,block*4);offset+=block)pending.push(piece(offset,Math.min(size,offset+block)-1))
+ for(;offset<Math.min(size,block*parallel);offset+=block)pending.push(piece(offset,Math.min(size,offset+block)-1))
  const first=await pending[0]
  if(first.full)return first.full
  if(first.error)throw first.error
  return new Response(new ReadableStream({async pull(controller){
- while(pending.length<4&&offset<size){
+ while(pending.length<parallel&&offset<size){
  const end=Math.min(size,offset+block)
  pending.push(piece(offset,end-1));offset=end
  }
@@ -1563,7 +1580,7 @@ async function drive(folder,earlyId){
  remote:{url:'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media&key='+encodeURIComponent(window.driveBrowserKey),headers:f.resourceKey?{'X-Goog-Drive-Resource-Keys':f.id+'/'+f.resourceKey}:{}},
  raw:async(fn,signal)=>{const blob=await read(fn,signal);remember(f.id,blob);return blob},
  range:async(a,b,signal=operation?.signal)=>{const r=await response('bytes='+a+'-'+b,signal);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
- stream:async()=>track(await response(),meter),read:async()=>{const m=meter,signal=operation?.signal;const blob=await track(await response(undefined,signal),m).blob();signal?.throwIfAborted();remember(f.id,blob);return blob}})
+ openStream:signal=>response(undefined,signal),stream:async()=>track(await response(),meter),read:async()=>{const m=meter,signal=operation?.signal;const blob=await track(await response(undefined,signal),m).blob();signal?.throwIfAborted();remember(f.id,blob);return blob}})
  if(f.id===earlyId)previewFile(list.at(-1))
  }
  pageToken=data.nextPageToken
@@ -1587,14 +1604,14 @@ let textureWarning=''
 const base=s=>s.replace(/\\/g,'/').split('/').pop().toLowerCase()
 
 const previewSource=new WeakMap()
-async function imageURL(file){
- const blob=await textureBlob(file),url=URL.createObjectURL(blob)
+async function imageURL(file,count=1){
+ const blob=await textureBlob(file,count),url=URL.createObjectURL(blob)
  if(previewSource.has(blob))fullSources.set(url,previewSource.get(blob))
  return url
 }
-async function textureBlob(file){
+async function textureBlob(file,count=1){
  const blob=await file.read()
- if(!/\.jpe?g$/i.test(file.name))return blob
+ if(!/\.jpe?g$/i.test(file.name)&&!(lite&&/\.png$/i.test(file.name)))return blob
  if(!file.overlay)msg.textContent='Preparing a smaller texture for this device…'
  const view=new DataView(await blob.slice(0,1048576).arrayBuffer())
  let w,h
@@ -1603,15 +1620,19 @@ async function textureBlob(file){
  if([192,193,194].includes(type)){h=view.getUint16(i+5);w=view.getUint16(i+7);break}
  i+=2+view.getUint16(i+2)
  }
- if(!w||Math.max(w,h)<=4096)return blob
- const s=4096/Math.max(w,h),width=Math.max(1,Math.round(w*s)),height=Math.max(1,Math.round(h*s))
+ const png=/\.png$/i.test(file.name)
+ if(png&&view.byteLength>=24){w=view.getUint32(16);h=view.getUint32(20)}
+ const edge=lite?Math.max(256,Math.floor(1536/Math.sqrt(count))):4096
+ if(!w||Math.max(w,h)<=edge)return blob
+ const s=edge/Math.max(w,h),width=Math.max(1,Math.round(w*s)),height=Math.max(1,Math.round(h*s))
  const img=await createImageBitmap(blob,{resizeWidth:width,resizeHeight:height,resizeQuality:'low'})
  const canvas=document.createElement('canvas')
  canvas.width=width;canvas.height=height
  canvas.getContext('2d').drawImage(img,0,0,width,height);img.close()
- const out=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.94))
+ const out=await new Promise(ok=>canvas.toBlob(ok,png?'image/png':'image/jpeg',.94))
  canvas.width=1
- if(out)previewSource.set(out,{blob,w,h})
+ if(lite&&!out)throw Error('Texture too large to resize. Use a smaller texture.')
+ if(out&&!lite)previewSource.set(out,{blob,w,h})
  return out||blob
 }
 async function* chunks(source){
@@ -1642,7 +1663,7 @@ function preview(pos,n){
  if(n<1500||performance.now()-lastDraft<450)return
  lastDraft=performance.now()
  const stride=Math.max(1,Math.ceil(n/80000)),data=new Float32Array(Math.ceil(n/stride)*3)
- for(let i=0,j=0;i<n;i+=stride){data[j++]=pos[3*i];data[j++]=pos[3*i+1];data[j++]=pos[3*i+2]}
+ for(let i=0,j=0;i<n;i+=stride){const p=lite?pos[i>>>16]:pos,k=3*(lite?i&65535:i);data[j++]=p[k];data[j++]=p[k+1];data[j++]=p[k+2]}
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.computeBoundingBox()
  const box=geo.boundingBox,size=box.getSize(new T.Vector3()),r=size.length()/2
@@ -1660,7 +1681,16 @@ function preview(pos,n){
 }
 async function largeMesh(blob,total,overlay){
  // Keep source arrays separate. A vertex may occur at several UV seams.
- let pos=new Float32Array(3*524288),uv=new Float32Array(2*524288)
+ let pos=lite?[]:new Float32Array(3*524288),uv=lite?[]:new Float32Array(2*524288)
+ let meshBytes=0
+ function page(list,i,stride){
+  const block=i>>>16
+  if(!list[block]){
+   if(pos.length*786432+uv.length*524288>92000000)throw Error('Too many source vertices for mobile. Use a simplified OBJ.')
+   list[block]=new Float32Array(stride*65536)
+  }
+  return list[block]
+ }
  let nv=0,nt=0,mat='',origin,faces=0
  const batches=[],box=new T.Box3(),limit=65535
  const xyz=new Float32Array(limit*3),tex=new Float32Array(limit*2),indices=new Uint16Array(limit*6)
@@ -1669,11 +1699,13 @@ async function largeMesh(blob,total,overlay){
  function grow(a){const b=new Float32Array(a.length*2);b.set(a);return b}
  function flush(){
  if(!count)return
+ meshBytes+=used*(mapped?20:12)+count*2
+ if(lite&&meshBytes>110000000)throw Error('This mesh exceeds the mobile preview limit. Use a simplified OBJ.')
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.BufferAttribute(xyz.slice(0,used*3),3))
  if(mapped)geo.setAttribute('uv',new T.BufferAttribute(tex.slice(0,used*2),2))
  geo.setIndex(new T.BufferAttribute(indices.slice(0,count),1))
- geo.computeVertexNormals()
+ if(!lite)geo.computeVertexNormals()
  geo.computeBoundingBox();geo.computeBoundingSphere();indexBlocks(geo)
  box.union(geo.boundingBox);batches.push({geo,mat})
  used=count=0;mapped=false;slot.fill(0)
@@ -1686,8 +1718,9 @@ async function largeMesh(blob,total,overlay){
  if(slot[k]&&vp[k]===i&&vt[k]===j){indices[count++]=slot[k]-1;return}
  vp[k]=i;vt[k]=j;slot[k]=used+1
  const off=used*3
- xyz[off]=pos[i*3];xyz[off+1]=pos[i*3+1];xyz[off+2]=pos[i*3+2]
- tex[used*2]=j<0?0:uv[j*2];tex[used*2+1]=j<0?0:uv[j*2+1]
+ const p=lite?pos[i>>>16]:pos,tuv=lite?uv[j>>>16]:uv,a=(lite?i&65535:i)*3,b=(lite?j&65535:j)*2
+ xyz[off]=p[a];xyz[off+1]=p[a+1];xyz[off+2]=p[a+2]
+ tex[used*2]=j<0?0:tuv[b];tex[used*2+1]=j<0?0:tuv[b+1]
  if(j>=0)mapped=true
  indices[count++]=used++
  }
@@ -1701,12 +1734,14 @@ async function largeMesh(blob,total,overlay){
  const a=line.split(/\s+/)
  if(a[0]==='v'){
  if(!origin)origin=a.slice(1,4).map(Number)
- if(nv*3>=pos.length)pos=grow(pos)
- for(let k=0;k<3;k++)pos[nv*3+k]=+a[k+1]-origin[k]
+ if(!lite&&nv*3>=pos.length)pos=grow(pos)
+ const pv=lite?page(pos,nv,3):pos
+ for(let k=0;k<3;k++)pv[(lite?nv&65535:nv)*3+k]=+a[k+1]-origin[k]
  nv++
  }else if(a[0]==='vt'){
- if(nt*2>=uv.length)uv=grow(uv)
- uv[nt*2]=+a[1];uv[nt*2+1]=+a[2];nt++
+ if(!lite&&nt*2>=uv.length)uv=grow(uv)
+ const tv=lite?page(uv,nt,2):uv,idx=(lite?nt&65535:nt)*2
+ tv[idx]=+a[1];tv[idx+1]=+a[2];nt++
  }else if(a[0]==='usemtl'){
  const name=line.slice(6).trim()
  if(name!==mat){flush();mat=name}
@@ -1728,6 +1763,7 @@ async function largeMesh(blob,total,overlay){
  const key=mats.materialsInfo[name]?name:Object.keys(mats.materialsInfo)[0]
  if(!cache.has(key)){
  const material=key?mats.create(key):new T.MeshPhongMaterial()
+ if(lite)material.flatShading=true
  if(material.map){material.color.set(0xffffff);material.specular.set(0x000000)}
  cache.set(key,material)
  }
@@ -1810,7 +1846,7 @@ async function build(files){
  }
  const obj=one('.obj'),mtl=files.some(f=>/\.mtl$/i.test(f.name))?one('.mtl'):{read:async()=>new Blob([])}
  msg.textContent='Loading geometry from Drive or local files…'
- const stream=obj.size>25000000&&obj.stream
+ const stream=obj.size>meshThreshold&&obj.stream
  const job=(stream?obj.stream().then(response=>largeMesh(response,obj.size)):obj.read()).then(value=>({value}),error=>({error}))
  const [material]=await Promise.all([mtl.read().catch(()=>{textureWarning='Material unavailable. Showing geometry only.';return new Blob([])}),readCompanion(files,obj)])
  const manager=new T.LoadingManager(),urls=new Map()
@@ -1820,7 +1856,7 @@ async function build(files){
  targetFiles([obj,mtl,...files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))])
  for(const f of files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))){
  if(urls.has(base(f.name)))throw Error('Duplicate texture name: '+f.name)
- urls.set(base(f.name),await imageURL(f))
+ urls.set(base(f.name),await imageURL(f,files.filter(a=>/\.(png|jpe?g|webp)$/i.test(a.name)&&source.toLowerCase().includes(base(a.name))).length))
  }
  manager.setURLModifier(s=>{
  const name=textureKey(s),url=urls.get(name)
@@ -1839,7 +1875,7 @@ async function build(files){
  updateMeter(95,"Assembling surface…")
  let group
  if(stream)group=mesh(mats)
- else if(mesh.size>25000000)group=(await largeMesh(mesh,mesh.size))(mats)
+ else if(mesh.size>meshThreshold)group=(await largeMesh(mesh,mesh.size))(mats)
  else{
  const text=await mesh.text()
  let origin
@@ -2013,6 +2049,7 @@ function populate(files,initial){
  if(!found.length)throw Error('No supported outputs found. Use PDF, PNG, JPG, OBJ, GeoTIFF, LAS, PLY, XYZ, PCD, KML, SHP or CAD files.')
  $('outputHint').textContent='Choose an output. Only your selection and its supporting files will load.'
  msg.textContent='Select an output to open it.'
+ if(wanted&&interrupted(wanted.id)){loadingMarker(null);msg.textContent='Previous load interrupted. Choose a file to retry.';return false}
  if(wanted&&outputType(wanted)){
  chooseType(outputType(wanted),wanted.id,true)
  return !p.has('choose')&&!openModel.disabled
@@ -2109,7 +2146,7 @@ async function sampledLAS(file){
  group.add(cloud)
  const dx=max[0]-min[0],dy=max[1]-min[1]
  if(!(dx>0&&dy>0&&Number.isFinite(dx+dy+max[2]-min[2])))throw Error('Invalid LAS survey bounds')
- const side=1280,capacity=side*side*2
+ const side=lite?512:1280,capacity=side*side*2
  const slots=new Uint32Array(capacity),pos=new Float32Array(capacity*3),colors=rgb?new Uint8Array(capacity*3):null
  const position=new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage)
  geometry.setAttribute('position',position)
@@ -2284,7 +2321,7 @@ async function startCloud(full){
  }
 }
 async function pointOutput(file){
- if(extOf(file)==='las'&&file.size>64000000&&(file.range||file.local))return sampledLAS(file)
+ if(extOf(file)==='las'&&file.size>(lite?12000000:64000000)&&(file.range||file.local))return sampledLAS(file)
  const blob=await file.read(),ext=extOf(file)
  updateMeter(95,'Reading points…')
  let geo=new T.BufferGeometry(),point
@@ -2294,7 +2331,7 @@ async function pointOutput(file){
  point=new PCDLoader().parse(await blob.arrayBuffer())
  geo=point.geometry
  }else{
- const cap=2500000
+ const cap=lite?450000:2500000
  let pos,colors,n=0,anchor
  function add(x,y,z,r,g,b){
  if(!Number.isFinite(x+y+z)||n>=cap)return
@@ -2478,7 +2515,7 @@ async function showPage(page,zoom=pdfZoom){
  const box=sheet.getViewport({scale:1}),area=$('paper')
  const fit=Math.min((area.clientWidth-24)/box.width,(area.clientHeight-24)/box.height)
  const view=sheet.getViewport({scale:Math.max(.05,fit)*zoom})
- const ratio=Math.min(window.devicePixelRatio||1.5,Math.sqrt(15000000/(view.width*view.height)),8192/Math.max(view.width,view.height))
+ const ratio=Math.min(window.devicePixelRatio||1.5,Math.sqrt((lite?3500000:15000000)/(view.width*view.height)),8192/Math.max(view.width,view.height))
  const c=document.createElement('canvas')
  c.width=Math.ceil(view.width*ratio);c.height=Math.ceil(view.height*ratio)
  c.style.width=view.width+'px';c.style.height=view.height+'px'
@@ -2609,7 +2646,7 @@ function previewFile(file){
  }
  if(file.thumbnail)picture(file.thumbnail,'Drive preview',1).catch(()=>{})
  if(extOf(file)==='dwg')dwgQuick(file,signal).then(blob=>blob&&picture(blob,'Saved drawing preview',3)).catch(()=>{})
- if(/^tiff?$/.test(extOf(file))){
+ if(!lite&&/^tiff?$/.test(extOf(file))){
  job.tif=(async()=>{
  await library('geotiff@2.1.3/dist-browser/geotiff.js')
  signal.throwIfAborted()
@@ -2677,10 +2714,12 @@ async function load(initial=false){
  if(busy||openModel.disabled)return
  const {file,files,material}=selection(),folder=currentFolder
  if(docLists[outputType(file)])return openDocument(file,folder)
+ loadingMarker(file.id)
  busyUI(true)
  cloudTask=null;clearGrids();fullSources.clear();beginMeter();header='';textureWarning=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
  disposeProject();$('jumpLayers').hidden=true
+ if(lite){releaseModel();resetMeasure();$('legend').hidden=true}
  if(!initial){clearPin();toggleMap(false)}
  $('label').textContent=folder?projectTitle():'Local preview'
  $('title').textContent=file.name;$('quality').textContent='Loading…'
@@ -2708,6 +2747,7 @@ async function load(initial=false){
  if(standalone&&project){$('layers').open=true;$('topView').click()}
  if(objects.some(o=>o.isPoints)){layer.value='height';layer.onchange();applySurvey()}
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
+ if(lite&&!standalone)dockVisible(false)
  if(project&&standalone){if(innerWidth<=860||innerHeight<=540)dockVisible(false);else reveal('layers')}
  if(cloudTask){
  dockVisible(false)
@@ -2727,7 +2767,7 @@ async function load(initial=false){
  if(cloudTask)queueMicrotask(()=>{if(!busy&&cloudTask)startCloud(false)})
  msg.textContent=textureWarning||(link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.')
  }catch(e){$('quality').textContent='Loading stopped';$('amount').textContent='Loading stopped';if(!model)$('title').textContent='Unable to open file';msg.textContent=e.message}
- finally{dismissPreview();busyUI(false);layerHeading(project);layerMeter(project);scheduleGrid()}
+ finally{loadingMarker(null);dismissPreview();busyUI(false);layerHeading(project);layerMeter(project);scheduleGrid()}
 }
 $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
 $('folder').oninput=()=>{stopBackground();cloudTask=null;closeDocument();forget();$('pdfList').replaceChildren();$('imageList').replaceChildren();$('chooser').hidden=true;inventory=[];renderFiles();$('outputs').replaceChildren();currentFolder=null}
@@ -3456,7 +3496,7 @@ async function texturedOverlay(ctx,row,f,blob,signal,guard){
  if(!image){issue='Ambiguous texture '+name;continue}
  guard()
  row.status.textContent='Loading '+image.name
- const tex=await textureBlob({overlay:true,name:image.name,read:()=>read(image,n=>reportLayer(row,60+16*(textureIndex+n/image.size)/uniqueImages.size,'Loading textures'))})
+ const tex=await textureBlob({overlay:true,name:image.name,read:()=>read(image,n=>reportLayer(row,60+16*(textureIndex+n/image.size)/uniqueImages.size,'Loading textures'))},uniqueImages.size)
  textureIndex++
  guard()
  const url=URL.createObjectURL(tex);urls.set(name,url)
@@ -3473,8 +3513,9 @@ async function texturedOverlay(ctx,row,f,blob,signal,guard){
  row.status.textContent='Building OBJ overlay…';reportLayer(row,77,'Building model')
  const origin=ctx.geo.origin
  let mesh
- if(blob.size>25000000){
- const build=await largeMesh(blob,blob.size,bytes=>{guard();reportLayer(row,77+20*bytes/blob.size,'Building model');row.status.textContent='Building OBJ · '+Math.min(99,Math.round(100*bytes/blob.size))+'%'})
+ if(f.size>meshThreshold){
+ const sourceMesh=lite&&f.openStream?await f.openStream(signal):blob
+ const build=await largeMesh(sourceMesh,f.size,bytes=>{guard();reportLayer(row,77+20*bytes/f.size,'Building model');row.status.textContent='Building OBJ · '+Math.min(99,Math.round(100*bytes/f.size))+'%'})
  guard()
  const gis=build(mats).userData.gis
  mesh=gis.mesh;mesh.rotation.set(0,0,0)
@@ -3570,7 +3611,8 @@ async function cloudOverlay(ctx,row,f,signal){
  await Promise.all(Array.from({length:4},part))
  el(row.note,'div',src?'Source EPSG '+src:'Assumes the same coordinates as the base.')
  }else{
- const blob=f.blob||await f.raw(n=>{reportLayer(row,3+(ext==='obj'?54:80)*n/f.size,'Downloading');row.status.textContent='Reading '+Math.floor(n*100/f.size)+'%'},signal)
+ const streaming=lite&&ext==='obj'&&f.openStream&&f.size>meshThreshold
+ const blob=streaming?new Blob([await f.range(0,Math.min(524288,f.size)-1,signal)]):f.blob||await f.raw(n=>{reportLayer(row,3+(ext==='obj'?54:80)*n/f.size,'Downloading');row.status.textContent='Reading '+Math.floor(n*100/f.size)+'%'},signal)
  reportLayer(row,ext==='obj'?57:85,ext==='obj'?'Reading model':'Building points')
  guard()
  if(ext==='obj'){
@@ -4000,22 +4042,25 @@ async function raster(ctx,row,file,reuse=null,signal=ctx.staging?operation?.sign
  let tif=reuse,remote=false
  const check=()=>{signal?.throwIfAborted();if(!ctx.staging&&project!==ctx)throw new DOMException('Closed','AbortError')}
  const full=async()=>{
+ if(lite&&file.remote&&file.size>48000000)throw Error('Cannot stream this large raster. Try again or use a tiled GeoTIFF with overviews.')
  const [blob]=await Promise.all([ctx.staging?file.read():file.raw?file.raw(n=>{reportLayer(row,3+72*n/file.size,'Downloading');row.status.textContent='Downloading '+Math.floor(100*n/file.size)+'%'},signal):rawFile(file),library('geotiff@2.1.3/dist-browser/geotiff.js')])
  check()
  return window.GeoTIFF.fromBlob(blob)
  }
- const directTerrain=!ctx.staging&&['DSM','DTM'].includes(outputType(file))&&file.size<=200000000
+ const directTerrain=!lite&&!ctx.staging&&['DSM','DTM'].includes(outputType(file))&&file.size<=200000000
  if(!tif&&!directTerrain&&file.remote&&file.size>8000000){
  await library('geotiff@2.1.3/dist-browser/geotiff.js')
  check()
  try{
  if(ctx.staging)updateMeter(2,'Checking raster previews…')
- tif=await ((quick?.file===file&&quick.tif)||window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,blockSize:131072,cacheSize:160},signal))
+ tif=await ((quick?.file===file&&quick.tif)||window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,...tileOptions},signal))
  const base=await tif.getImage()
  check()
  if(ctx.staging)updateMeter(4,'Reading overview index…')
+ if(!lite){
  const small=await tif.getImage(1)
  if(small.getWidth()>=base.getWidth()||small.getSamplesPerPixel()!==base.getSamplesPerPixel())throw Error('No overview')
+ }
  remote=true
  }catch{check();tif=null}
  }
@@ -4050,6 +4095,43 @@ function terrainMesh(geo,above){
  }
  return mesh
 }
+// Read each source tile once. Resizing the whole raster inside readRasters
+// still allocates the full source window before resampling.
+async function mobileRaster(image,w,h,samples,out,signal,progress,check){
+ const W=image.getWidth(),H=image.getHeight()
+ const tw=image.getTileWidth(),th=image.getTileHeight()
+ const stride=samples.length,photo=stride>1
+ const bytes=Array.from(image.fileDirectory.BitsPerSample||[32]).reduce((n,b)=>n+Math.ceil(b/8),0)
+ const tileBytes=tw*th*Math.max(bytes,4)
+ if(!Number.isFinite(tileBytes)||tileBytes<=0||tileBytes>24000000)throw Error('This GeoTIFF needs smaller tiles for mobile. Export a tiled GeoTIFF with overviews.')
+ const tiles=Math.max(1,Math.floor(3000000/tileBytes))
+ const bw=tw*Math.min(tiles,Math.ceil(W/tw)),bh=th*Math.max(1,Math.floor(tiles/Math.ceil(W/tw)))
+ const xAt=i=>Math.min(W-1,Math.floor((i+.5)*W/w)),yAt=j=>Math.min(H-1,Math.floor((j+.5)*H/h))
+ let last=performance.now()
+ for(let y=0,j=0;y<H;y+=bh){
+  const endY=Math.min(H,y+bh),startJ=j
+  while(j<h&&yAt(j)<endY)j++
+  if(j===startJ)continue
+  for(let x=0,i=0;x<W;x+=bw){
+   const endX=Math.min(W,x+bw),startI=i
+   while(i<w&&xAt(i)<endX)i++
+   if(i===startI)continue
+   check();await gate(signal)
+   progress((y+(endY-y)*x/W)/H)
+   const data=await image.readRasters({signal,window:[x,y,endX,endY],samples,interleave:true})
+   check()
+   for(let v=startJ;v<j;v++){
+    const line=(yAt(v)-y)*(endX-x)
+    for(let u=startI;u<i;u++){
+     const a=(line+xAt(u)-x)*stride,k=v*w+u
+     if(photo){out[k*4]=data[a];out[k*4+1]=data[a+1];out[k*4+2]=data[a+2];out[k*4+3]=stride===4?data[a+3]:255}
+     else out[k]=data[a]
+    }
+   }
+   if(performance.now()-last>30){await new Promise(ok=>setTimeout(ok,0));last=performance.now()}
+  }
+ }
+}
 async function renderRaster(ctx,row,file,tif,detail,signal,check){
  let image=await tif.getImage()
  const [left,bottom,right,top]=image.getBoundingBox(),keys=image.getGeoKeys()||{}
@@ -4073,7 +4155,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  const midpoint=convert((left+right)/2,(bottom+top)/2)
  if(Math.abs(midpoint[0]-center[0])>Math.abs(right-left)+(max[0]-min[0])||Math.abs(midpoint[1]-center[1])>Math.abs(top-bottom)+(max[1]-min[1]))throw Error('Raster and survey extents do not overlap')
  const photo=image.getSamplesPerPixel()>=3
- const limit=photo?Math.min(renderer.capabilities.maxTextureSize,detail?4096:640):(detail?1280:320)
+ const limit=photo?Math.min(renderer.capabilities.maxTextureSize,detail?(lite?1536:4096):640):(detail?(lite?512:1280):(lite?240:320))
  const original=image,largest=Math.max(image.getWidth(),image.getHeight())
  const noData=image.getGDALNoData()
  if(ctx.staging&&!detail&&$('bar').value<10)updateMeter(8,'Selecting raster resolution…')
@@ -4128,7 +4210,18 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  }
  let lo=Infinity,hi=-Infinity
  const initialProgress=row.job?.pct||0
- for(let y=0;y<h;y+=rows){
+ if(lite){
+ await mobileRaster(image,w,h,samples,out,signal,f=>{
+  reportLayer(row,initialProgress+(95-initialProgress)*f,photo?'Decoding image':'Reading heights')
+  row.status.textContent='Reading tiles · '+Math.floor(100*f)+'%'
+  if(ctx.staging&&!detail)updateMeter(Math.max($('bar').value,25+Math.floor(70*f)),'Reading raster tiles…')
+ },check)
+ if(!photo)for(let i=0;i<out.length;i++){
+  const v=out[i]
+  if(!isFinite(v)||v===noData||Math.abs(v)>100000)out[i]=NaN
+  else{lo=Math.min(lo,v);hi=Math.max(hi,v)}
+ }
+ }else for(let y=0;y<h;y+=rows){
  reportLayer(row,initialProgress+(95-initialProgress)*y/h,photo?'Decoding image':'Reading heights')
  if(!ctx.staging&&project!==ctx)return
  const end=Math.min(h,y+rows)

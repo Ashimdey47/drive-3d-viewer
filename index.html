@@ -138,14 +138,44 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio #stage #measure{top:177px;bottom:auto}
 }
 @media(max-height:540px){#studio #stage aside{display:none}#studio #stage #tools{top:68px;transform:none}#studio #dock,#studio #dock.wide{inset:66px 8px 50px auto;width:min(370px,90vw);height:auto}#studio #stage nav{bottom:55px!important;top:auto!important;left:8px!important}}
+#studio #statusBar #msg{color:#dae7e6}
+#studio #stage #legend,#compass,#distanceScale{position:absolute;z-index:3;pointer-events:none;color:#ecf6f5;background:#0a141be6;border:1px solid #516167;border-radius:9px;font:11px/1.3 system-ui;font-variant-numeric:tabular-nums}
+#studio #stage #legend{left:auto;right:var(--rightEdge,18px);top:50%;transform:translateY(-47%);padding:8px;max-height:none;overflow:visible}
+#studio #legend #ticks{height:clamp(145px,26vh,242px)}
+#studio #legend #ramp{width:11px}
+#levelTitle{color:#a2ead4}
+#compass{top:76px;right:var(--rightEdge,18px);padding:4px 6px;text-align:center}
+#dial{position:relative;width:54px;height:54px;border:1px solid #64777b;border-radius:50%;margin:0 auto 3px;background:radial-gradient(circle,#243238,#0f191e)}
+#needle{position:absolute;inset:0}
+#needle:before,#needle:after{content:"";position:absolute;left:21px;top:13px;border:5px solid transparent;border-width:0 5px 14px;border-bottom-color:#ff665a}
+#needle:after{top:27px;transform:rotate(180deg);border-bottom-color:#c4d6dc}
+#northText{display:block;color:#ff958c;font:bold 10px/13px system-ui}
+#northCaption{font-size:10px;color:#d2e2e4}
+#distanceScale{right:var(--rightEdge,18px);bottom:62px;text-align:center;padding:5px 9px}
+#distanceLine{display:block;height:6px;border:solid white;border-width:0 2px 2px;margin:2px auto}
+#studio #stage #tools{max-width:calc(100% - var(--rightEdge,18px) - 96px)}
+#studio #stage #tools select{min-width:0}
+#studio #stage #elevate{padding:5px 8px;font-size:12px}
+#studio #stage aside{max-width:min(42%,calc(100% - var(--rightEdge,18px) - 98px))}
+#studio #stage.compactGuide #legend{top:auto;bottom:calc(var(--dockBottom,0px) + 106px);right:var(--rightEdge,12px);transform:none;padding:4px 7px;font-size:10px}
+#studio #stage.compactGuide #legend>div{display:flex;flex-direction:column;gap:2px;margin-top:2px}
+#studio #stage.compactGuide #ramp{height:7px;width:100%;margin:0;background:linear-gradient(to right,#0033ff,#008dff,#00ebff,#00e36d,#a4ef00,#ffed00,#ff9800,#ff4900,#ee0018)!important}
+#studio #stage.compactGuide #ticks{height:auto;display:flex;flex-direction:row-reverse;gap:10px}
+#stage.compactGuide #ticks span:not(:first-child):not(:last-child):not(:nth-child(5)){display:none}
+#stage.compactGuide #spacing{display:none}
+#stage.compactGuide #distanceScale{bottom:calc(var(--dockBottom,0px) + 62px);padding:3px 5px;font-size:10px}
+#stage.compactGuide #compass{transform-origin:top right;transform:scale(.8);top:68px}
+@media(max-width:510px){#studio #stage #tools{max-width:calc(100% - 20px);top:137px}#studio #stage #elevate{font-size:11px}#studio #stage aside{max-width:70%}#studio #stage #cursor{top:177px}}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
 <button id="dockToggle" aria-expanded="true" aria-controls="dock">Hide panel</button></header>
 <div id="workspace"><section id="stage"><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
+<div id="compass" hidden><div id="dial"><div id="needle"><b id="northText">N</b></div></div><span id="northCaption">Grid north</span></div>
+<div id="distanceScale" hidden title="Approximate horizontal distance at the view centre"><span id="distanceLabel"></span><i id="distanceLine"></i></div>
 <div id="tools">
 <select id="tool" aria-label="Measure"><option value="">Navigate / Measure</option><option value="xyz">XYZ coordinates</option><option value="distance">Distance</option><option value="area">Plan area</option><option value="angle">Angle</option></select>
-<select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">DSM · Elevation</option></select>
+<select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">Elevation colours</option></select><button id="elevate" aria-pressed="false" hidden>Elevation</button>
 </div>
 <svg id="marks" width="100%" height="100%"></svg>
 <div id="measure" hidden><div id="result" role="status"></div>
@@ -312,7 +342,7 @@ function updateCursor(){
  $('cursor').hidden=!hit
  if(hit){
  const values=ref?ref.mesh.worldToLocal(hit.point.clone()).toArray().map((n,i)=>n+ref.origin[i]):model.worldToLocal(hit.point.clone()).toArray()
- $('cursor').textContent=xyz(values)
+ $('cursor').textContent=ref&&/^(326|327)\d\d$/.test(String(crs))?xyz(values).replace('X ','Easting (X) ').replace('Y ','Northing (Y) '):xyz(values)
  }
 }
 function scheduleCursor(){if(pointer&&!hoverTimer)hoverTimer=setTimeout(updateCursor,75)}
@@ -359,20 +389,61 @@ function breaks(){
  return bands
 }
 $('spacing').onchange=paint
+let legendKey='',priorSurface=''
 function levels(){
  const legend=$('legend')
- legend.hidden=layer.value!=='height'||!model
- if(legend.hidden)return
- const low=ref?ref.min[2]:bounds.min.y*scale+baseY,high=ref?ref.max[2]:bounds.max.y*scale+baseY
- const ticks=breaks();$('spacing').hidden=!ref
- $('levelTitle').textContent=(ref?'DSM · Z':'Height · Y')+' ('+unit.value+')'
+ const active=project?.rows?.filter(r=>r.elevation&&r.group.visible&&Number(r.alpha.value)>0).at(-1)
+ const shade=layer.value==='height'
+ const native=model?.userData.raster&&['','map'].includes(layer.value)
+ const show=!!model&&(active||model.visible&&(shade||native)&&!model.userData.frame)
+ legend.hidden=!show
+ $('elevate').hidden=!model||!!model.userData.frame
+ $('elevate').setAttribute('aria-pressed',String(shade))
+ if(!show){legendKey='';return}
+ const raster=active?.elevation||(!shade&&native?model.userData.raster:null)
+ const ticks=raster?raster.ticks:breaks()
+ const title=raster?raster.name:objects.some(o=>o.isPoints)?'Point Z':ref?'Elevation Z':'Height Y'
+ const u=raster?'m':unit.value==='u'?'units':unit.value
+ const key=[title,u,...ticks,!!raster,!!ref].join('|')
+ if(key===legendKey)return
+ legendKey=key
+ $('spacing').hidden=!!raster||!ref
+ $('levelTitle').textContent=title+' · '+u
  $('ramp').style.background='linear-gradient(to top,'+palette.join(',')+')'
  $('ticks').replaceChildren()
  for(let i=8;i>=0;i--){
  const label=document.createElement('span')
- label.textContent=ticks[i].toFixed(high-low<1?3:2)
+ label.textContent=ticks[i].toFixed(ticks[8]-ticks[0]<1?3:2)
  $('ticks').append(label)
  }
+}
+$('elevate').onclick=()=>{
+ if(layer.value==='height')layer.value=priorSurface
+ else{priorSurface=layer.value;layer.value='height'}
+ layer.onchange();applySurvey()
+}
+function updateMapGuide(){
+ const compass=$('compass'),bar=$('distanceScale')
+ bar.hidden=!model||!!draft
+ compass.hidden=bar.hidden||!ref
+ if(bar.hidden)return
+ if(ref){
+ const local=new T.Vector3(0,1,0).transformDirection(ref.mesh.matrixWorld).transformDirection(camera.matrixWorldInverse)
+ const east=new T.Vector3(1,0,0).transformDirection(ref.mesh.matrixWorld).transformDirection(camera.matrixWorldInverse)
+ const angle=Math.hypot(local.x,local.y)>.025?Math.atan2(local.x,local.y):Math.atan2(-east.y,east.x)
+ $('needle').style.transform='rotate('+angle+'rad)'
+ const grid=!!crs&&/^(326|327)\d\d$|^3857$/.test(String(crs))
+ $('northText').textContent=grid?'N':'+Y'
+ $('northCaption').textContent=grid?'Grid north':'Local axis'
+ compass.title=grid?'Grid north · EPSG '+crs:'Source +Y · geographic north unverified'
+ }
+ const perPixel=2*camera.position.distanceTo(orbit.target)*Math.tan(camera.fov*Math.PI/360)*scale/(camera.zoom*stage.clientHeight)
+ if(!(perPixel>0))return
+ const ideal=perPixel*(stage.clientWidth<800?85:115),base=10**Math.floor(Math.log10(ideal))
+ const dist=base*(ideal/base>=5?5:ideal/base>=2?2:1)
+ const u=model.userData.raster?'m':unit.value
+ $('distanceLine').style.width=(dist/perPixel)+'px'
+ $('distanceLabel').textContent='≈ '+Number(dist.toPrecision(4))+' '+(u==='u'?'units':u)
 }
 function elevationMaterial(){
  const matrix=new T.Matrix4()
@@ -384,7 +455,7 @@ function elevationMaterial(){
  }
  return new T.ShaderMaterial({
  uniforms:{source:{value:matrix},cuts:{value:breaks().map(v=>ref?v-ref.origin[2]:(v-baseY)/scale)},colors:{value:palette.map(hex=>new T.Color(hex).convertLinearToSRGB())}},
- vertexShader:'uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_Position=projectionMatrix*viewMatrix*p;}',
+ vertexShader:'uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_PointSize=2.5;gl_Position=projectionMatrix*viewMatrix*p;}',
  fragmentShader:'varying float level;uniform float cuts[9];uniform vec3 colors[9];void main(){vec3 c=colors[0];for(int i=0;i<8;i++){float f=clamp((level-cuts[i])/max(0.0000001,cuts[i+1]-cuts[i]),0.,1.);c=mix(c,colors[i+1],f);}gl_FragColor=vec4(c,1.);}'
  })
 }
@@ -460,7 +531,7 @@ function paint(){
  }
  s.visible=m.visible;s.side=T.DoubleSide;temp.push(s);cache.set(m,s);return s
  }
- objects.forEach((o,i)=>{if(o.isMesh)o.material=Array.isArray(originals[i])?originals[i].map(style):style(originals[i])})
+ objects.forEach((o,i)=>{if(o.isMesh||(o.isPoints&&type==='height'))o.material=Array.isArray(originals[i])?originals[i].map(style):style(originals[i])})
 }
 let bounds
 layer.onchange=paint
@@ -529,7 +600,7 @@ function show(obj,name,kind){
  restore();scene.remove(model)
  model.traverse(o=>{o.geometry?.dispose();for(const m of [].concat(o.material||[])){for(const v of Object.values(m))if(v?.isTexture){v.image?.close?.();v.dispose()};m.dispose()}})
  }
- bands=null;baseY=box.getCenter(new T.Vector3()).y
+ priorSurface='';bands=null;baseY=box.getCenter(new T.Vector3()).y
  scale=radius;model=obj;obj.scale.setScalar(1/radius);obj.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-1/radius)
  dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit();inspect();readGIS(obj);levels();resetMeasure()
 }
@@ -538,6 +609,9 @@ function viewport(){
  if(!w||!h)return
  const dock=$('dock'),bottom=innerWidth<=860&&innerHeight>540
  const dx=bottom?0:Math.min(w*.7,dock.offsetWidth),dy=bottom?dock.offsetHeight:0
+ stage.style.setProperty('--rightEdge',(dx+18)+'px')
+ stage.style.setProperty('--dockBottom',dy+'px')
+ stage.classList.toggle('compactGuide',h-dy<615||w-dx<660)
  camera.setViewOffset(w,h,dx/2,dy/2,w,h)
  renderer.setSize(w,h,false);dirty=true
 }
@@ -546,7 +620,7 @@ resizeViewer.observe(stage);resizeViewer.observe($('dock'))
 let dirty=true
 orbit.addEventListener('change',()=>dirty=true)
 new ResizeObserver(()=>dirty=true).observe(stage)
-renderer.setAnimationLoop(()=>{orbit.update();if(dirty){renderer.render(scene,camera);draw();dirty=false}})
+renderer.setAnimationLoop(()=>{orbit.update();if(dirty){renderer.render(scene,camera);updateMapGuide();levels();draw();dirty=false}})
 $('fit').onclick=fit
 $('spin').onclick=()=>{$('spin').setAttribute('aria-pressed',orbit.autoRotate=!orbit.autoRotate)}
 $('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await $('studio').requestFullscreen()}catch{msg.textContent='Full screen is unavailable in this browser.'}}
@@ -630,7 +704,7 @@ function projectSite(auto=false){
  if(manual)saveProjection(manual)
  if(!auto)$('crsSource').textContent='Selected for this model'
  locate(lat.toFixed(7)+','+lon.toFixed(7),true)
- if(!auto&&project){project.code=String(code);$('layerInfo').textContent='EPSG '+code+' · Reload layers to apply the new coordinates.';attachProject(inventory)}
+ if(!auto&&project){dirty=true;project.code=String(code);$('layerInfo').textContent='EPSG '+code+' · Reload layers to apply the new coordinates.';attachProject(inventory)}
  $('geoNote').textContent='Map centred on model bounds using EPSG '+code+'.'
  }catch{$('geoNote').textContent='Conversion unavailable. Check the CRS and coordinates.'}
 }
@@ -691,7 +765,7 @@ async function ensureProjection(ctx){
  if(!tif)return
  const guessed=await tifCode(tif)
  if(guessed&&project===ctx&&!ctx.code){
- ctx.code=crs=guessed;$('epsg').value=guessed;$('crsSource').textContent='Project GeoTIFF · confirm the drawing uses this CRS'
+ ctx.code=crs=guessed;dirty=true;$('epsg').value=guessed;$('crsSource').textContent='Project GeoTIFF · confirm the drawing uses this CRS'
  $('layerInfo').textContent='EPSG '+guessed+' from project GeoTIFF · verify layer alignment'
  projectSite(true)
  }
@@ -1201,6 +1275,7 @@ function framed(file,group,geo,placeholder=false){
  group.rotation.x=-Math.PI/2
  root.add(group)
  root.userData.gis={...geo,mesh:group}
+ root.userData.raster=group.userData.raster
  if(placeholder){
  const size=geo.max.map((x,i)=>Math.max(.01,x-geo.min[i]))
  root.userData.frame=new T.Box3().setFromCenterAndSize(new T.Vector3(),new T.Vector3(size[0],size[2],size[1]))
@@ -1288,11 +1363,12 @@ async function independent(file){
  const abs=v=>v.toArray().map((x,i)=>x+orig[i])
  const geo=originInfo(abs(bounds.min),abs(bounds.max),orig)
  projectHint=ctx.code
+ row.group.userData.raster=row.elevation
  framed(file,row.group,geo)
  ctx.refresh=()=>{
  const b=row.group.children[0].geometry.boundingBox
  Object.assign(geo,originInfo(abs(b.min),abs(b.max),orig))
- framed(file,row.group,geo);attachProject(inventory);$('topView').click()
+ row.group.userData.raster=row.elevation;framed(file,row.group,geo);attachProject(inventory);$('topView').click()
  }
  return
  }
@@ -1374,6 +1450,7 @@ async function load(initial=false){
  }
  attachProject(inventory);$("jumpLayers").hidden=!project
  if(standalone&&project){$('layers').open=true;$('topView').click()}
+ if(objects.some(o=>o.isPoints)){layer.value='height';layer.onchange();applySurvey()}
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
  if(project&&standalone)reveal('layers')
  $('quality').title=file.name
@@ -2017,6 +2094,7 @@ async function raster(ctx,row,file){
  units.value=inferred?'0.01':'1'
  function updateScale(){
  const s=Number(units.value)
+ row.elevation={name:outputType(file),ticks:breaks.map(t=>t*s)}
  for(let i=0;i<out.length;i++)if(isFinite(out[i]))pos[3*i+2]=out[i]*s-origin[2]
  geo.attributes.position.needsUpdate=true;geo.computeBoundingSphere();geo.computeBoundingBox()
  labels.replaceChildren()

@@ -70,7 +70,7 @@ function draw(){
  let result='Tap '+(mode==='distance'?'two points':mode==='angle'?'three points · second is vertex':'three or more boundary points in order')
  if(mode==='distance'&&b){
  const d=b.clone().sub(a).multiplyScalar(scale),v=d[axis];d[axis]=0
- result='3D '+dist(a.distanceTo(b)*scale)+' · Horizontal '+dist(d.length()*scale)+' · Rise '+dist(v)+''
+ result='3D '+dist(a.distanceTo(b)*scale)+' · Horizontal '+dist(d.length())+' · Rise '+dist(v)+''
  }else if(mode==='angle'&&c){
  result=fmt(a.clone().sub(b).angleTo(c.clone().sub(b))*180/Math.PI)+'°'
  }else if(mode==='area'&&c){

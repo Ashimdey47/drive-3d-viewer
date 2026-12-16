@@ -1210,7 +1210,7 @@ async function largeMesh(blob,total,overlay){
  vertex(a[1]);vertex(a[j-1]);vertex(a[j]);faces++
  }
  }
- if(overlay){overlay();continue}
+ if(overlay){overlay(bytes);continue}
  if(nv!==previous&&(performance.now()-lastDraft>450||!draft)){preview(pos,nv);if(draft)previous=nv}
  msg.textContent=faces?'Building surface · '+faces.toLocaleString()+' triangles':'Reading terrain · '+nv.toLocaleString()+' vertices'
  }
@@ -2225,7 +2225,7 @@ $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].
 $('share').onclick=async()=>{
  if(link&&project&&!pdfBack){
  const hash=new URLSearchParams(link.split('#')[1])
- hash.set('layers',project.rows.filter(r=>r.check.checked&&r.file.id).map(r=>r.file.id).join(','))
+ hash.set('layers',project.rows.filter(r=>r.check.checked&&r.file.id).sort((a,b)=>a.order-b.order).map(r=>r.file.id).join(','))
  link=link.split('#')[0]+'#'+hash;history.replaceState(null,'',link)
  }
  try{await navigator.clipboard.writeText(link);msg.textContent='Client link copied.'}catch{prompt('Copy this client link',link)}}
@@ -2394,7 +2394,9 @@ function attachProject(files){
  $('modelOn').checked=true;$('modelFade').value=100;$('appearance').value=''
  $('nLayers').textContent=' · '+items.length+' overlay candidates'
  $('layerInfo').textContent=(ctx.code?'EPSG '+ctx.code:'Set the survey projection in Satellite for geographic layers')+' · Unreferenced CAD uses survey coordinates. Draping approximates the surface. Outside the mesh, lines use centre height.'
- for(const f of items.sort((a,b)=>a.name.localeCompare(b.name))){
+ const order=[...pendingLayers]
+ if(primary?.restore&&p.get('layers'))order.unshift(...p.get('layers').split(','))
+ for(const f of items.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)||a.name.localeCompare(b.name))){
  const row=makeRow(ctx,f)
  if(f.id===primary?.id&&model.userData.prepared){
  row.check.checked=true;row.data=model.userData.prepared;vectors(ctx,row);row.loaded=true;row.note.textContent=row.data.note||''
@@ -2810,7 +2812,7 @@ async function texturedOverlay(ctx,row,f,blob,signal,guard){
  const origin=ctx.geo.origin
  let mesh
  if(blob.size>25000000){
- const build=await largeMesh(blob,blob.size,guard)
+ const build=await largeMesh(blob,blob.size,bytes=>{guard();row.status.textContent='Building OBJ · '+Math.min(99,Math.round(100*bytes/blob.size))+'%'})
  guard()
  const gis=build(mats).userData.gis
  mesh=gis.mesh;mesh.rotation.set(0,0,0)
@@ -2841,7 +2843,7 @@ async function texturedOverlay(ctx,row,f,blob,signal,guard){
  o.material=Array.isArray(o.material)?o.material.map(convert):convert(o.material)
  })
  row.textures=[...textures]
- row.status.textContent=(textures.size?'Textured OBJ · '+textures.size+' map(s)':'OBJ · '+(mtl?'No usable diffuse map or UVs':'Matching MTL missing'))+(issue?' · '+issue:'')
+ row.status.textContent=(textures.size?'Textured OBJ · '+textures.size+(textures.size===1?' map':' maps'):'OBJ · '+(mtl?'No usable diffuse map or UVs':'Matching MTL missing'))+(issue?' · '+issue:'')
  row.note.textContent=mtl?'Material file · '+mtl.name:'Place the matching MTL and textures alongside this OBJ.'
  return mesh
  }finally{urls.forEach(url=>URL.revokeObjectURL(url))}
@@ -3038,7 +3040,8 @@ async function raster(ctx,row,file,reuse=null,signal=ctx.staging?operation?.sign
  check()
  return window.GeoTIFF.fromBlob(blob)
  }
- if(!tif&&file.remote&&file.size>8000000){
+ const directTerrain=!ctx.staging&&['DSM','DTM'].includes(outputType(file))&&file.size<=200000000
+ if(!tif&&!directTerrain&&file.remote&&file.size>8000000){
  await library('geotiff@2.1.3/dist-browser/geotiff.js')
  check()
  try{
@@ -3112,7 +3115,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  const label=ctx.staging?$('quality'):row.status
  label.textContent='Preparing HD…'
  const next={group:new T.Group(),note:document.createElement('div'),status:document.createElement('div')}
- const tmp={...ctx}
+ const tmp=ctx.staging?{...ctx}:ctx
  try{
  await raster(tmp,next,file,tif,controller.signal)
  controller.signal.throwIfAborted()
@@ -3141,7 +3144,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  for(let y=0;y<h;y+=rows){
  if(!ctx.staging&&project!==ctx)return
  const end=Math.min(h,y+rows)
- row.status.textContent='Decoding '+Math.floor(y*100/h)+'%'
+ row.status.textContent='Building '+w+' × '+h+' surface · '+Math.floor(y*100/h)+'%'
  check()
  if(ctx.staging&&!detail)updateMeter(Math.max($('bar').value,25+Math.floor(70*y/h)),'Decoding raster…')
  await gate(signal)

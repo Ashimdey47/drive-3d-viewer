@@ -4,13 +4,13 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
-section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:absolute;z-index:2}#tools{top:14px;right:14px;display:flex;gap:5px}#marks{inset:0;pointer-events:none;z-index:1}#panel,#measure{background:#13282df5;border:1px solid #516869;border-radius:12px;padding:12px;font-size:13px}#panel{right:14px;top:65px;width:255px;max-height:60%;overflow:auto;z-index:4}#measure{bottom:70px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center}#result{color:#a4ffdc;font-weight:650;margin-bottom:6px}section select,#tools button,#measure button,#panel button{border:1px solid #5f797d;color:white;background:#213a40;border-radius:8px;padding:8px;font:500 13px system-ui;cursor:pointer}#closePanel{float:right}#swatches>div{border-top:1px solid #41585b;padding:10px 0;overflow-wrap:anywhere;clear:both}#swatches canvas{width:100%;height:88px;object-fit:contain;background:#091a20;margin:6px 0}#swatches button{margin:3px}aside{max-width:40%}nav{z-index:3}#swatches input{accent-color:#72e6c6}#swatches i{display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #fff6;border-radius:4px;margin:0 5px}#stage:fullscreen{border-radius:0} @media(max-width:800px){#tools{top:70px;left:8px;right:8px;justify-content:center}#tools select{min-width:0;max-width:39%}#panel{top:115px}aside{max-width:94%}#measure{font-size:12px}#measure select,#measure button{padding:5px}section{height:76svh;min-height:520px}}#workspace.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px}#sat{border:1px solid #c6d5cf;background:white;border-radius:18px;padding:14px}#sat:not([hidden]){display:flex;flex-direction:column}#map{flex:1;border:0;min-height:300px;width:100%;border-radius:10px}.bar{display:flex;gap:6px;justify-content:space-between;align-items:center}#sat button,#sat input,#satButton{padding:8px 11px}#sat .bar:last-child{margin-top:10px}#mapInfo{margin:0 0 12px}#satButton[aria-expanded=true]{background:#116354;color:white}.split #tools{top:72px;left:8px;right:8px;justify-content:center}.split #tools select{min-width:0;max-width:37%}.split #panel{top:118px}.split aside{max-width:94%}header{gap:6px;flex-wrap:wrap}header strong{margin-right:auto}@media(max-width:850px){#workspace.split{grid-template-columns:1fr}#map{min-height:380px}header button,#satButton{font-size:12px;padding:8px}header strong{font-size:19px}}#loading:not([hidden]){display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-size:13px;color:#116354;font-variant-numeric:tabular-nums}#bar{height:12px;flex:1;width:0;accent-color:#116354}#bar::-webkit-progress-bar{background:#dbe6df;border-radius:8px}#bar::-webkit-progress-value{background:#118975;border-radius:8px}#gis{font-size:13px;overflow-wrap:anywhere;margin-top:8px}#gis input{min-width:0;width:100px;padding:8px}#metadata{white-space:pre-wrap}#gis p{margin:4px 0}#sat{min-width:0}#center{display:block;font-variant-numeric:tabular-nums}#percent{min-width:36px}#chooser:not([hidden]){display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#e6efe9;padding:14px;border-radius:14px}#chooser label{flex:1 1 220px;min-width:0;font-size:13px;font-weight:600;color:#255649}#chooser select{display:block;margin-top:5px;width:100%;padding:11px;border-radius:8px;border:1px solid #bfcec6;color:#162f2c;background:white;font:15px system-ui}#openModel{color:white;background:#116354}#openModel:hover{background:#134d43}@media(max-width:580px){#openModel{width:100%}}#cursor,#legend{position:absolute;z-index:2;pointer-events:none;background:#102329ea;border:1px solid #6a878b;border-radius:10px;padding:9px 12px;font:12px/1.45 monospace;font-variant-numeric:tabular-nums}#cursor{right:14px;top:66px;color:#b7ffde}#legend{left:14px;top:50%;transform:translateY(-48%)}#legend>div{display:flex;gap:9px;margin-top:6px}#ticks{display:flex;flex-direction:column;text-align:right;justify-content:space-between;height:clamp(155px,26vh,260px)}#ramp{width:15px;border-radius:4px;margin:7px 0}#quality{display:block;font:12px system-ui;color:#d0e6e4;margin-top:3px}.split #cursor{top:118px}.split #legend{top:55%}@media(max-width:800px){#cursor{top:116px;font-size:11px;right:5px;padding:5px;max-width:97%}#legend{left:5px;top:55%;font-size:10px;padding:6px}#ticks{height:145px}#ramp{width:11px}}#legend #spacing{pointer-events:auto;font-size:11px;padding:4px;width:100%;margin-top:6px}</style>
-<header><strong><span>◈</span> Orbit</strong><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
+section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:absolute;z-index:2}#tools{top:14px;right:14px;display:flex;gap:5px}#marks{inset:0;pointer-events:none;z-index:1}#panel,#measure{background:#13282df5;border:1px solid #516869;border-radius:12px;padding:12px;font-size:13px}#panel{right:14px;top:65px;width:255px;max-height:60%;overflow:auto;z-index:4}#measure{bottom:70px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center}#result{color:#a4ffdc;font-weight:650;margin-bottom:6px}section select,#tools button,#measure button,#panel button{border:1px solid #5f797d;color:white;background:#213a40;border-radius:8px;padding:8px;font:500 13px system-ui;cursor:pointer}#closePanel{float:right}#swatches>div{border-top:1px solid #41585b;padding:10px 0;overflow-wrap:anywhere;clear:both}#swatches canvas{width:100%;height:88px;object-fit:contain;background:#091a20;margin:6px 0}#swatches button{margin:3px}aside{max-width:40%}nav{z-index:3}#swatches input{accent-color:#72e6c6}#swatches i{display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #fff6;border-radius:4px;margin:0 5px}#stage:fullscreen{border-radius:0} @media(max-width:800px){#tools{top:70px;left:8px;right:8px;justify-content:center}#tools select{min-width:0;max-width:39%}#panel{top:115px}aside{max-width:94%}#measure{font-size:12px}#measure select,#measure button{padding:5px}section{height:76svh;min-height:520px}}#workspace.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px}#sat{border:1px solid #c6d5cf;background:white;border-radius:18px;padding:14px}#sat:not([hidden]){display:flex;flex-direction:column}#map{flex:1;border:0;min-height:300px;width:100%;border-radius:10px}.bar{display:flex;gap:6px;justify-content:space-between;align-items:center}#sat button,#sat input,#satButton{padding:8px 11px}#sat .bar:last-child{margin-top:10px}#mapInfo{margin:0 0 12px}#satButton[aria-expanded=true]{background:#116354;color:white}.split #tools{top:72px;left:8px;right:8px;justify-content:center}.split #tools select{min-width:0;max-width:37%}.split #panel{top:118px}.split aside{max-width:94%}header{gap:6px;flex-wrap:wrap}header strong{margin-right:auto}@media(max-width:850px){#workspace.split{grid-template-columns:1fr}#map{min-height:380px}header button,#satButton{font-size:12px;padding:8px}header strong{font-size:19px}}#loading:not([hidden]){display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-size:13px;color:#116354;font-variant-numeric:tabular-nums}#bar{height:12px;flex:1;width:0;accent-color:#116354}#bar::-webkit-progress-bar{background:#dbe6df;border-radius:8px}#bar::-webkit-progress-value{background:#118975;border-radius:8px}#gis{font-size:13px;overflow-wrap:anywhere;margin-top:8px}#gis input{min-width:0;width:100px;padding:8px}#metadata{white-space:pre-wrap}#gis p{margin:4px 0}#sat{min-width:0}#center{display:block;font-variant-numeric:tabular-nums}#percent{min-width:36px}#chooser:not([hidden]){display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#e6efe9;padding:14px;border-radius:14px}#chooser label{flex:1 1 220px;min-width:0;font-size:13px;font-weight:600;color:#255649}#chooser select{display:block;margin-top:5px;width:100%;padding:11px;border-radius:8px;border:1px solid #bfcec6;color:#162f2c;background:white;font:15px system-ui}#openModel{color:white;background:#116354}#openModel:hover{background:#134d43}@media(max-width:580px){#openModel{width:100%}}#cursor,#legend{position:absolute;z-index:2;pointer-events:none;background:#102329ea;border:1px solid #6a878b;border-radius:10px;padding:9px 12px;font:12px/1.45 monospace;font-variant-numeric:tabular-nums}#cursor{right:14px;top:66px;color:#b7ffde}#legend{left:14px;top:50%;transform:translateY(-48%)}#legend>div{display:flex;gap:9px;margin-top:6px}#ticks{display:flex;flex-direction:column;text-align:right;justify-content:space-between;height:clamp(155px,26vh,260px)}#ramp{width:15px;border-radius:4px;margin:7px 0}#quality{display:block;font:12px system-ui;color:#d0e6e4;margin-top:3px}.split #cursor{top:118px}.split #legend{top:55%}@media(max-width:800px){#cursor{top:116px;font-size:11px;right:5px;padding:5px;max-width:97%}#legend{left:5px;top:55%;font-size:10px;padding:6px}#ticks{height:145px}#ramp{width:11px}}#legend #spacing{pointer-events:auto;font-size:11px;padding:4px;width:100%;margin-top:6px}#layers{margin:14px 0;background:#fff;border:1px solid #cfddd7;border-radius:16px;padding:14px 18px}#layers summary{cursor:pointer;font-weight:650}#layers input{padding:0;accent-color:#116354;flex:none}#layers select,#layers button,#layers input[type=password]{font-size:13px;padding:7px 10px;border:1px solid #bbcdca;border-radius:8px;background:#f6faf8;color:#18332e}#layers label,.layerTop,.layerRow{display:flex;align-items:center;gap:8px}.layerTop{flex-wrap:wrap;margin:12px 0;font-size:14px}.layerRow{justify-content:space-between;flex-wrap:wrap;font-size:13px;padding:8px 0;border-bottom:1px solid #e2eae6}.layerRow label{font-weight:600;overflow-wrap:anywhere;flex:1 1 180px;min-width:0}.layerRow details{width:100%}.layerRow summary{font-size:12px;color:#427063}.layerRow input[type=range],#modelFade{width:95px}#layerInfo,#nLayers,#tileNote,.help{font-size:12px;color:#526a63;margin:8px 0}.sublevels{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;max-height:160px;overflow:auto;padding:8px 0}.sublevels label{font-weight:400}#layerList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));column-gap:26px;align-items:start}#googleSettings{margin:12px 0}#tileCredit{position:absolute;bottom:0;left:0;color:#222;background:#fff;font-size:11px;padding:2px 6px;z-index:3}#tileCredit img{height:18px;vertical-align:middle;margin-right:8px}#layers [hidden]{display:none!important}#stage:fullscreen nav{bottom:26px}</style>
+<header><strong><span>◈</span> Orbit</strong><button id="jumpLayers" hidden>Layers</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
 <main>
 <form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">List models</button></form>
 <div id="chooser" hidden><label>Model file<select id="modelPick" aria-label="Model file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Load model →</button></div>
 <p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
-<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div><div id="workspace"><section id="stage"><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
+<div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div><div id="workspace"><section id="stage"><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
 <div id="tools">
 <select id="tool" aria-label="Measure"><option value="">Navigate / Measure</option><option value="xyz">XYZ coordinates</option><option value="distance">Distance</option><option value="area">Plan area</option><option value="angle">Angle</option></select>
 <select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">DSM · Elevation</option></select>
@@ -27,8 +27,19 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open Google Maps ↗</a><button id="clearPin">Clear location</button></div>
 </div></div>
-<footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan<button id="local">Preview local files</button></footer>
-<input type="file" multiple hidden id="files" accept=".prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
+<details id="layers" open hidden>
+<summary>Survey layers <span id="nLayers"></span></summary>
+<div class="layerTop"><label><input type="checkbox" id="modelOn" checked> 3D survey</label><input type="range" id="modelFade" min="0" max="100" value="100" aria-label="Survey opacity">
+<select id="appearance" aria-label="Survey appearance"><option value="">Original materials</option><option value="map">Original texture</option><option value="height">DSM colours</option><option value="clay">Solid</option><option value="wire">Wireframe</option></select>
+<label>Vector heights <select id="zMode"><option value="drape">Follow survey</option><option value="original">CAD / source Z</option></select></label>
+<button id="topView" type="button">Top view</button></div>
+<div id="layerInfo"></div><div id="layerList"></div>
+<details id="googleSettings"><summary>Google satellite background</summary>
+<p>Uses Google Maps Platform Map Tiles API. Tile requests can incur charges. Use a browser key restricted to Map Tiles API and this website. The key stays in this tab.</p>
+<input id="tileKey" aria-label="Restricted Map Tiles key" type="password" placeholder="Map Tiles browser key" autocomplete="off"><button id="enableTiles">Load satellite tiles</button><span id="tileNote"></span></details>
+<div class="help">Tick a layer to load it from Drive. Drag its slider to change opacity. Use the arrow beside a layer to inspect its contents. DWG geometry uses <a href="https://github.com/mlightcad/libredwg-web" target="_blank" rel="noopener">LibreDWG Web</a>. Verify position and units before using overlays for engineering decisions.</div>
+</details><footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan<button id="local">Preview local files</button></footer>
+<input type="file" multiple hidden id="files" accept=".kmz,.kml,.shp,.shx,.dbf,.zip,.geojson,.dwg,.dxf,.tif,.tiff,.csv,.prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
 <details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, enter the source EPSG under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>DSM colours</summary><p>Terrain spacing spreads the middle 96% of sampled vertex elevations over the central six colour intervals. The end intervals include the minimum and maximum. Linear spacing uses equal elevation steps. Values are in the selected source unit.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Paste the folder link, click List models and choose an OBJ, GLB, glTF, FBX, STL, PLY or 3DS file. Choose its material if needed, then click Load model. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Check the preview and copy the client link. The link opens the chosen file directly.</p></details>
 </main>
 <script>window.driveBrowserKey = "AIzaSyADO06-YrsszcZQdBAxL7txaDfDLDrf9xg";
@@ -413,8 +424,8 @@ function readGIS(obj){
  identity=activeFolder?'orbit-crs:'+activeFolder+':'+anchor:''
  const fallback=hint&&(!p.has('at')||p.get('at')===anchor)?hint:''
  hint=''
- crs=conflict?'':unique[0]||fallback||remembered()
- source=conflict?'Conflicting CRS tags':inside.length?'OBJ metadata':outside.length?'Projection file':fallback?'Shared model setting':crs?'Saved model setting':''
+ crs=conflict?'':unique[0]||fallback||remembered()||projectHint
+ source=conflict?'Conflicting CRS tags':inside.length?'OBJ metadata':outside.length?'Projection file':fallback?'Shared model setting':crs?(remembered()?'Saved model setting':'Project GeoTIFF'):''
  $('crsSource').textContent=source||(sidecar?'Unrecognised projection file':'No projection tag found')
  $('epsg').value=crs
  $('center').textContent=xyz(ref.center)
@@ -437,10 +448,11 @@ function projectSite(auto=false){
  try{
  const [lon,lat]=window.proj4(def,'EPSG:4326',[x,y])
  if(!isFinite(lat)||!isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error()
- manual=auto&&['OBJ metadata','Projection file'].includes(source)?'':String(code)
+ manual=auto&&['OBJ metadata','Projection file','Project GeoTIFF'].includes(source)?'':String(code)
  if(manual)saveProjection(manual)
  if(!auto)$('crsSource').textContent='Selected for this model'
  locate(lat.toFixed(7)+','+lon.toFixed(7),true)
+ if(!auto&&project){project.code=String(code);$('layerInfo').textContent='EPSG '+code+' · Reload layers to apply the new coordinates.';attachProject(inventory)}
  $('geoNote').textContent='Map centred on model bounds using EPSG '+code+'.'
  }catch{$('geoNote').textContent='Conversion unavailable. Check the CRS and coordinates.'}
 }
@@ -529,23 +541,40 @@ function parseFolder(s){
  return {id,resourceKey:u.searchParams.get('resourcekey')||''}
 }
 async function drive(folder){
- if(!window.driveBrowserKey)throw Error('Drive setup pending. The site owner must configure a restricted Google Drive API browser key. Local preview is available.')
- async function request(file,params){
- const url=new URL('https://www.googleapis.com/drive/v3/files'+(file===folder?'':'/'+encodeURIComponent(file.id)))
+ if(!window.driveBrowserKey)throw Error('Drive key missing')
+ const list=[],seen=new Set(),queue=[{...folder,path:''}]
+ async function request(file,params,range){
+ const url=new URL('https://www.googleapis.com/drive/v3/files'+(params.q?'':'/'+encodeURIComponent(file.id)))
  url.search=new URLSearchParams({...params,key:window.driveBrowserKey})
  const headers=file.resourceKey?{'X-Goog-Drive-Resource-Keys':file.id+'/'+file.resourceKey}:{}
+ if(range)headers.Range=range
  const r=await fetch(url,{headers})
- if(!r.ok)throw Error('Drive request failed ('+r.status+'). Check link access, download permissions and API settings.')
- return file===folder?r:track(r,meter)
+ if(!r.ok)throw Error('Drive '+r.status+' · Check shared access and download permissions for '+(file.name||'folder'))
+ return r
  }
- const list=[]
+ async function visit(parent){
  let pageToken=''
  do{
- const r=await request(folder,{q:"'"+folder.id+"' in parents and trashed = false",fields:'nextPageToken,files(id,name,resourceKey,size)',pageSize:1000,pageToken})
+ const r=await request(parent,{q:"'"+parent.id+"' in parents and trashed = false",fields:'nextPageToken,files(id,name,resourceKey,size,mimeType)',pageSize:1000,pageToken})
  const data=await r.json()
- list.push(...data.files);pageToken=data.nextPageToken
+ for(const f of data.files){
+ if(f.mimeType==='application/vnd.google-apps.folder'){queue.push({...f,path:parent.path+f.name+'/'});continue}
+ const response=range=>request(f,{alt:'media'},range)
+ const read=async()=> (await response()).blob()
+ list.push({id:f.id,path:parent.path,name:f.name,size:Number(f.size),raw:read,
+ range:async(a,b)=>{const r=await response('bytes='+a+'-'+b);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
+ stream:async()=>track(await response(),meter),read:async()=>track(await response(),meter).blob()})
+ }
+ pageToken=data.nextPageToken
  }while(pageToken)
- return list.map(f=>({id:f.id,name:f.name,size:Number(f.size),stream:()=>request(f,{alt:"media"}),read:async()=> (await request(f,{alt:'media'})).blob()}))
+ }
+ while(queue.length){
+ const batch=queue.splice(0,4).filter(f=>!seen.has(f.id))
+ batch.forEach(f=>seen.add(f.id))
+ msg.textContent='Scanning Drive · '+seen.size+' folders · '+list.length+' files'
+ await Promise.all(batch.map(visit))
+ }
+ return list
 }
 function textureKey(path){
  let name=path.trim()
@@ -839,8 +868,8 @@ function materialOptions(preferred){
  $('matField').hidden=!use
  matPick.replaceChildren(new Option('Choose material…',''))
  if(use){
- const same=materials.filter(x=>base(x.name)===base(f.name).replace(/\.obj$/,'.mtl'))
- for(const m of materials)matPick.add(new Option(m.name,m.id))
+ const same=materials.filter(x=>x.path===f.path&&base(x.name)===base(f.name).replace(/\.obj$/,'.mtl'))
+ for(const m of materials)matPick.add(new Option((m.path||"")+m.name,m.id))
  matPick.add(new Option('No material','-'))
  matPick.value=preferred??(same.length===1?same[0].id:materials.length===1?materials[0].id:'')
  }
@@ -854,7 +883,7 @@ function populate(files,initial){
  for(const f of models){
  const size=f.size?(' · '+(f.size/1e6).toLocaleString(undefined,{maximumFractionDigits:2})+' MB'):''
  const duplicate=models.some(m=>m!==f&&m.name===f.name)
- pick.add(new Option(f.name+size+(duplicate?' · '+f.id.slice(-6):''),f.id))
+ pick.add(new Option((f.path||'')+f.name+size+(duplicate?' · '+f.id.slice(-6):''),f.id))
  }
  const wanted=initial?p.get('file'):null
  pick.value=wanted||(models.length===1?models[0].id:'')
@@ -884,7 +913,7 @@ function selection(){
  const file=inventory.find(x=>x.id===pick.value)
  if(!file||!isModel(file))throw Error('Select a model first.')
  const material=$('matField').hidden?'':matPick.value
- const files=inventory.filter(f=>isModel(f)?f===file:/\.mtl$/i.test(f.name)?f.id===material:true)
+ const files=inventory.filter(f=>isModel(f)?f===file:/\.mtl$/i.test(f.name)?f.id===material:f.path===file.path)
  return {file,files,material}
 }
 pick.onchange=()=>{forget();materialOptions();msg.textContent='Click Load model to open your selection.'}
@@ -896,14 +925,18 @@ async function load(initial=false){
  busyUI(true)
  fullSources.clear();beginMeter();header='';textureWarning=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
+ disposeProject();$('jumpLayers').hidden=true
  if(!initial)clearPin()
  $('go').disabled=$('local').disabled=$('share').disabled=true
  msg.textContent='Opening model and textures…'
  try{
  activeFolder=folder?folder.id+':'+file.id:''
  hint=(initial||(p.has('choose')&&folder?.id===p.get('id')&&p.has('at')))&&/^\d{4,5}$/.test(p.get('epsg'))?p.get('epsg'):''
+ const tif=inventory.filter(f=>/\.tiff?$/i.test(f.name)).sort((a,b)=>a.size-b.size)[0]
+ projectHint=tif?await tifCode(tif):""
  await build(files)
- if(autoMap)toggleMap(true)
+ attachProject(inventory);$("jumpLayers").hidden=!project
+ if(autoMap&&(!projectHint||p.has('sat')))toggleMap(true)
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id,...(material?{mtl:material}:{})}):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)
  updateMeter(98,'Rendering 3D view…')
@@ -921,6 +954,499 @@ $('folder').oninput=()=>{forget();$('chooser').hidden=true;inventory=[];currentF
 $('local').onclick=()=>$('files').click()
 $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
 $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link);msg.textContent='Client link copied.'}catch{prompt('Copy this client link',link)}}
+
+const cdn='https://cdn.jsdelivr.net/npm/',libs=new Map()
+function library(path){
+ if(!libs.has(path))libs.set(path,new Promise((ok,bad)=>{
+ const el=document.createElement('script');el.src=cdn+path;el.onload=ok;el.onerror=()=>bad(Error('Cannot load '+path));document.head.append(el)
+ }))
+ return libs.get(path)
+}
+const extOf=f=>f.name.split('.').pop().toLowerCase()
+const layerFiles=files=>files.filter(f=>/\.(kmz|kml|shp|geojson|dwg|dxf|tiff?|csv|zip)$/i.test(f.name))
+const rawFile=f=>f.raw?f.raw():f.read()
+const el=(parent,tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;parent.append(n);return n}
+function definition(code){
+ const c=Number(code)
+ if(c===4326||c===3857)return 'EPSG:'+c
+ if(c>=32601&&c<=32660||c>=32701&&c<=32760)return '+proj=utm +zone='+c%100+(c>=32700?' +south':'')+' +datum=WGS84 +units=m +no_defs'
+ throw Error('Select a supported source EPSG code in Satellite')
+}
+async function tifCode(file){
+ if(!file?.range)return ''
+ try{
+ const b=new DataView(await file.range(0,7)),little=b.getUint16(0)===0x4949
+ if(b.getUint16(2,little)!==42)return ''
+ const off=b.getUint32(4,little)
+ const d=new DataView(await file.range(off,Math.min(off+131071,file.size-1)))
+ for(let i=0;i<d.getUint16(0,little);i++){
+ const k=2+12*i,tag=d.getUint16(k,little),pos=d.getUint32(k+8,little)-off
+ if(tag!==34735||pos<0||pos+8>d.byteLength)continue
+ for(let j=0;j<d.getUint16(pos+6,little);j++){
+ const q=pos+8+j*8
+ if(d.getUint16(q,little)===3072){const code=d.getUint16(q+6,little);if(code!==32767)return String(code)}
+ }
+ }
+ return detect(new TextDecoder().decode(d))[0]||''
+ }catch{return ''}
+}
+let project=null,projectHint='',layerGeneration=0
+function disposeProject(){
+ ++layerGeneration
+ if(project){
+ for(const w of project.workers)w.terminate()
+ project.root.removeFromParent()
+ project.root.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})
+ }
+ project=null;$('layers').hidden=true;$('tileCredit').hidden=true;$('layerList').replaceChildren()
+ dirty=true
+}
+function terrainSampler(g){
+ const dx=g.max[0]-g.min[0],dy=g.max[1]-g.min[1],step=Math.max(dx,dy)/950
+ if(!step)throw Error('Empty terrain bounds')
+ const w=Math.ceil(dx/step)+1,h=Math.ceil(dy/step)+1,data=new Float32Array(w*h).fill(-Infinity)
+ const projectX=x=>(x-g.min[0])/step,projectY=y=>(y-g.min[1])/step
+ for(const o of objects){
+ if(!o.isMesh)continue
+ const attr=o.geometry.attributes.position,ids=o.geometry.index?.array
+ for(let i=0;i<attr.count;i++){
+ const x=Math.round(projectX(attr.getX(i)+g.origin[0])),y=Math.round(projectY(attr.getY(i)+g.origin[1])),j=y*w+x
+ data[j]=Math.max(data[j],attr.getZ(i)+g.origin[2])
+ }
+ for(let i=0,n=ids?ids.length:attr.count;i+2<n;i+=3){
+ const a=ids?ids[i]:i,b=ids?ids[i+1]:i+1,c=ids?ids[i+2]:i+2
+ const x=projectX(attr.getX(a)+g.origin[0]),y=projectY(attr.getY(a)+g.origin[1])
+ const u=projectX(attr.getX(b)+g.origin[0])-x,v=projectY(attr.getY(b)+g.origin[1])-y
+ const s=projectX(attr.getX(c)+g.origin[0])-x,t=projectY(attr.getY(c)+g.origin[1])-y
+ const det=u*t-s*v
+ if(!det)continue
+ const l=Math.max(0,Math.ceil(x+Math.min(0,u,s))),r=Math.min(w-1,Math.floor(x+Math.max(0,u,s))),bottom=Math.max(0,Math.ceil(y+Math.min(0,v,t))),top=Math.min(h-1,Math.floor(y+Math.max(0,v,t)))
+ for(let j=bottom;j<=top;j++)for(let k=l;k<=r;k++){
+ const p=((k-x)*t-(j-y)*s)/det,q=((j-y)*u-(k-x)*v)/det
+ if(p>=0&&q>=0&&p+q<=1)data[j*w+k]=Math.max(data[j*w+k],g.origin[2]+attr.getZ(a)*(1-p-q)+attr.getZ(b)*p+attr.getZ(c)*q)
+ }
+ }
+ }
+ const mid=g.center[2]
+ return (x,y)=>{
+ const a=Math.round(projectX(x)),b=Math.round(projectY(y))
+ if(a<0||a>=w||b<0||b>=h)return mid
+ for(let r=0;r<5;r++)for(let j=Math.max(0,b-r);j<=Math.min(h-1,b+r);j++)for(let i=Math.max(0,a-r);i<=Math.min(w-1,a+r);i++)if(isFinite(data[j*w+i]))return data[j*w+i]
+ return mid
+ }
+}
+function fade(root,value){
+ root.traverse(o=>{for(const m of [].concat(o.material||[])){
+ if(m.userData.baseOpacity===undefined){m.userData.baseOpacity=m.opacity;m.userData.transparent=m.transparent;m.userData.depthWrite=m.depthWrite}
+ m.opacity=m.userData.baseOpacity*value
+ const transparent=value<1||m.userData.transparent
+ if(m.transparent!==transparent){m.transparent=transparent;m.needsUpdate=true}
+ m.depthWrite=value<1?false:m.userData.depthWrite
+ }})
+ dirty=true
+}
+function applySurvey(){
+ if(!project)return
+ model.visible=$('modelOn').checked
+ fade(model,Number($('modelFade').value)/100)
+ $('appearance').value=layer.value
+ levels();dirty=true
+}
+$('modelOn').onchange=$('modelFade').oninput=applySurvey
+$('appearance').onchange=()=>{layer.value=$('appearance').value;layer.onchange();applySurvey()}
+layer.addEventListener('change',()=>queueMicrotask(applySurvey))
+$('topView').onclick=()=>{
+ if(!project)return
+ const up=new T.Vector3(0,0,1).transformDirection(ref.mesh.matrixWorld)
+ orbit.target.set(0,0,0)
+ camera.position.copy(up).multiplyScalar(homeDistance*.91)
+ if(up.y>.99)camera.position.z=.00001
+ orbit.update();dirty=true
+}
+function attachProject(files){
+ disposeProject()
+ if(!ref)return
+ const items=layerFiles(files)
+ const root=new T.Group()
+ ref.mesh.updateWorldMatrix(true,false)
+ root.matrixAutoUpdate=false;root.matrix.copy(ref.mesh.matrixWorld)
+ scene.add(root)
+ const ctx=project={root,geo:ref,files,workers:new Set(),rows:[],generation:layerGeneration,code:$('epsg').value}
+ ctx.height=(x,y)=>{ctx.sampler??=terrainSampler(ctx.geo);return ctx.sampler(x,y)}
+ $('layers').hidden=false
+ $('layers').open=!!items.length
+ $('modelOn').checked=true;$('modelFade').value=100;$('appearance').value=''
+ $('nLayers').textContent=' · '+items.length+' overlay candidates'
+ $('layerInfo').textContent=(ctx.code?'EPSG '+ctx.code:'Set the survey EPSG in Satellite for geographic layers')+' · Unreferenced CAD uses survey coordinates. Draping approximates the surface. Outside the mesh, lines use centre height.'
+ for(const f of items.sort((a,b)=>a.name.localeCompare(b.name))){
+ const row=makeRow(ctx,f)
+ if(/\.(kml|kmz|geojson|shp|csv)$/i.test(f.name)&&f.size<10000000&&(!/\.km[lz]$/i.test(f.name)||ctx.code)){
+ row.check.checked=true;row.run()
+ }
+ }
+}
+
+
+function cadConvert(list,dxf){
+ const paths=[],counts={}
+ const p=(v,z=0)=>[v.x,v.y,v.z??z]
+ for(const e of list){
+ const kind=e.type,layer=e.layer||'0'
+ let points,closed=false
+ if(kind==='LINE')points=e.vertices?.map(v=>p(v))||[p(e.startPoint),p(e.endPoint)]
+ else if(/^(LW)?POLYLINE(2D|3D)?$/.test(kind)){
+ const vertices=e.vertices||[]
+ points=[]
+ for(let i=0;i<vertices.length;i++){
+ const v=vertices[i],next=vertices[(i+1)%vertices.length]
+ const pt=p(v,e.elevation||0);if(kind==='POLYLINE2D'&&e.elevation)pt[2]=e.elevation
+ points.push(pt)
+ if(v.bulge&&next){
+ const dx=next.x-v.x,dy=next.y-v.y,k=(1-v.bulge*v.bulge)/(4*v.bulge),cx=(v.x+next.x)/2-dy*k,cy=(v.y+next.y)/2+dx*k
+ const r=Math.hypot(v.x-cx,v.y-cy),start=Math.atan2(v.y-cy,v.x-cx),delta=4*Math.atan(v.bulge)
+ for(let j=1;j<16;j++)points.push([cx+r*Math.cos(start+j*delta/16),cy+r*Math.sin(start+j*delta/16),pt[2]])
+ }
+ }
+ closed=e.shape||e.closed||(e.flag&1)
+ }else if(kind==='POINT'&&e.position)points=[p(e.position)]
+ else if(kind==='INSERT'&&(e.insertionPoint||e.position)){points=[p(e.insertionPoint||e.position)];counts['block as point']=(counts['block as point']||0)+1}
+ else if(kind==='CIRCLE'||kind==='ARC'){
+ const c=e.center,s=e.startAngle||0
+ let end=kind==='CIRCLE'?Math.PI*2:e.endAngle
+ if(end<s)end+=2*Math.PI
+ points=Array.from({length:49},(_,i)=>{const a=s+i*(end-s)/48;return [c.x+e.radius*Math.cos(a),c.y+e.radius*Math.sin(a),c.z||0]})
+ }else{counts[kind]=(counts[kind]||0)+1;continue}
+ if(!points?.length)continue
+ if(closed)points.push(points[0])
+ paths.push([layer,points])
+ }
+ return {paths,note:Object.entries(counts).map(([k,v])=>k+' '+v).join(', ')}
+}
+async function readCad(ctx,file){
+ const data=await (await rawFile(file)).arrayBuffer()
+ if(extOf(file)==='dxf'){
+ await library('dxf-parser@1.1.2/dist/dxf-parser.js')
+ return cadConvert(new window.DxfParser().parseSync(new TextDecoder().decode(data)).entities,true)
+ }
+ const path=cdn+'@mlightcad/libredwg-web@0.9.12'
+ const code='import {LibreDwg} from '+JSON.stringify(path+'/dist/libredwg-web.js')+';\n'+cadConvert.toString()+'\nself.onmessage=async e=>{try{const d=await LibreDwg.create('+JSON.stringify(path+'/wasm')+');const ptr=d.dwg_read_data(e.data,0);const out=cadConvert(d.convert(ptr).entities,false);d.dwg_free(ptr);self.postMessage(out)}catch(e){self.postMessage({error:e.message})}}'
+ const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}))
+ const worker=new Worker(url,{type:'module'});ctx.workers.add(worker)
+ try{return await new Promise((ok,bad)=>{
+ worker.onmessage=e=>e.data.error?bad(Error(e.data.error)):ok(e.data)
+ worker.onerror=e=>bad(Error(e.message||'DWG reader failed. Try exporting to DXF.'))
+ worker.postMessage(data,[data])
+ })}finally{ctx.workers.delete(worker);worker.terminate();URL.revokeObjectURL(url)}
+}
+async function readPaths(ctx,f){
+ const ext=extOf(f),paths=[]
+ if(['dwg','dxf'].includes(ext))return readCad(ctx,f)
+ const blob=await rawFile(f)
+ let zip,shp,prj,dbf,src
+ if(['zip','kmz'].includes(ext)){
+ const {unzipSync}=await import(cdn+'fflate@0.8.2/esm/browser.js')
+ let sum=0
+ zip=unzipSync(new Uint8Array(await blob.arrayBuffer()),{filter:e=>{
+ if(!/\.(shp|prj|dbf|kml)$/i.test(e.name))return false
+ if((sum+=e.originalSize)>250000000)throw Error('Archive exceeds preview limit')
+ return true
+ }})
+ }
+ if(ext==='csv'){
+ for(const line of (await blob.text()).trim().split(/\r?\n/)){
+ const [name,n,e,z]=line.split(/[,;\t]/)
+ if(!e||!isFinite(e)||!isFinite(n))continue
+ const flip=Math.abs(n-ctx.geo.center[0])<Math.abs(e-ctx.geo.center[0])
+ paths.push([name,[[Number(flip?n:e),Number(flip?e:n),Number(z)] ]])
+ }
+ return {paths,note:'CSV assumes point name, northing, easting, elevation. Confirm axis order.'}
+ }
+ if(ext==='kmz'||ext==='kml'){
+ const texts=zip?Object.values(zip).map(x=>new TextDecoder().decode(x)):[await blob.text()]
+ for(const text of texts){
+ const doc=new DOMParser().parseFromString(text,'application/xml')
+ if(doc.querySelector('parsererror'))throw Error('Invalid KML')
+ for(const node of doc.getElementsByTagNameNS('*','coordinates')){
+ const group=node.closest('Folder')?.querySelector('name')?.textContent||node.parentElement.localName
+ const pts=node.textContent.trim().split(/\s+/).map(s=>s.split(',').map(Number))
+ paths.push([group,pts])
+ }
+ }
+ src='EPSG:4326'
+ }else{
+ let json
+ if(ext==='geojson'){json=JSON.parse(await blob.text());src='EPSG:4326'}
+ else{
+ await library('shapefile@0.6.6/dist/shapefile.min.js')
+ if(zip){
+ const names=Object.keys(zip).filter(n=>/\.shp$/i.test(n))
+ if(names.length!==1)throw Error('Use one shapefile per ZIP')
+ const part=s=>zip[Object.keys(zip).find(n=>n.toLowerCase()===names[0].toLowerCase().replace(/shp$/,s))]
+ shp=part('shp');dbf=part('dbf');prj=part('prj')?new TextDecoder().decode(part('prj')):''
+ }else{
+ const part=s=>ctx.files.find(x=>x.path===f.path&&base(x.name)===base(f.name).replace(/shp$/,s))
+ shp=await blob.arrayBuffer();dbf=part('dbf')?await (await rawFile(part('dbf'))).arrayBuffer():undefined
+ prj=part('prj')?await (await rawFile(part('prj'))).text():''
+ }
+ json=await window.shapefile.read(shp,dbf)
+ if(prj)src=prj
+ }
+ function take(g,label){
+ if(!g)return
+ if(g.features)return g.features.forEach(x=>take(x,label))
+ if(g.geometry)return take(g.geometry,g.properties?.Layer||g.properties?.layer||label)
+ if(g.geometries)return g.geometries.forEach(x=>take(x,label))
+ const c=g.coordinates
+ if(!c)return
+ if(g.type==='Point')paths.push([label,[c]])
+ else if(g.type==='MultiPoint')c.forEach(v=>paths.push([label,[v]]))
+ else if(g.type==='LineString')paths.push([label,c])
+ else if(g.type==='MultiPolygon')c.flat().forEach(v=>paths.push([label,v]))
+ else c.forEach(v=>paths.push([label,v]))
+ }
+ take(json,f.name)
+ }
+ if(src){
+ const convert=window.proj4(src,definition(ctx.code))
+ for(const [,pts] of paths)for(const v of pts){const xy=convert.forward(v.slice(0,2));v[0]=xy[0];v[1]=xy[1]}
+ }
+ return {paths,note:src?'':'No PRJ · assumes survey coordinates'}
+}
+
+
+function clearGroup(group){
+ group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.clear()
+}
+function vectors(ctx,row){
+ const {origin,min,max,center}=ctx.geo,groups=new Map(),drape=$('zMode').value==='drape'
+ const hidden=new Set([...row.sub.querySelectorAll('input:not(:checked)')].map(i=>i.value))
+ row.sub.replaceChildren();clearGroup(row.group)
+ const span=Math.max(max[0]-min[0],max[1]-min[1]),stride=span/450
+ let count=0,any=false
+ function local(v){
+ const [x,y,z]=v
+ if(x>=min[0]&&x<=max[0]&&y>=min[1]&&y<=max[1])any=true
+ const level=drape||!isFinite(z)?ctx.height(x,y)+span*.0006:z
+ return [x-origin[0],y-origin[1],level-origin[2]]
+ }
+ for(const [name,points] of row.data.paths){
+ const pts=points.filter(p=>Number.isFinite(p[0])&&Number.isFinite(p[1]))
+ if(!pts.length)continue
+ if(!groups.has(name))groups.set(name,{lines:[],dots:[]})
+ const {lines,dots}=groups.get(name)
+ let prev=local(pts[0])
+ if(pts.length===1)dots.push(...prev)
+ for(let i=1;i<pts.length;i++){
+ const a=pts[i-1],b=pts[i],steps=drape?Math.min(120,Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/stride))):1
+ for(let j=1;j<=steps;j++){
+ if(++count>2500000)throw Error('Too many segments for draping. Try source Z mode.')
+ const q=local(j===steps?b:[a[0]+(b[0]-a[0])*j/steps,a[1]+(b[1]-a[1])*j/steps])
+ lines.push(...prev,...q);prev=q
+ }
+ }
+ }
+ if(!groups.size)throw Error('No supported linework or points in file')
+ if(!any)throw Error('Outside the survey · check projection or local drawing origin')
+ for(const [name,g] of groups){
+ const node=new T.Group();row.group.add(node)
+ const colour=row.color
+ for(const [coords,point] of [[g.lines,false],[g.dots,true]]){
+ if(!coords.length)continue
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(coords,3))
+ const options={color:colour,transparent:true,depthTest:!drape,depthWrite:false}
+ const item=point?new T.Points(geo,new T.PointsMaterial({...options,size:7,sizeAttenuation:false})):new T.LineSegments(geo,new T.LineBasicMaterial(options))
+ item.renderOrder=point?32:30;node.add(item)
+ }
+ const label=el(row.sub,'label'),box=el(label,'input')
+ box.type='checkbox';box.value=name;node.visible=box.checked=!hidden.has(name)
+ label.append(name);box.onchange=()=>{node.visible=box.checked;dirty=true}
+ }
+ row.status.textContent=groups.size+' sublayers · '+row.data.paths.length+' features'
+}
+$('zMode').onchange=()=>{
+ if(!project)return
+ for(const r of project.rows)if(r.data){
+ try{vectors(project,r);fade(r.group,r.alpha.value/100)}catch(e){r.status.textContent=e.message}
+ }
+}
+function makeRow(ctx,f,custom){
+ const wrap=el($('layerList'),'div');wrap.className='layerRow'
+ const name=el(wrap,'label'),check=el(name,'input');check.type='checkbox'
+ name.append(f.name)
+ const alpha=el(wrap,'input');alpha.type='range';alpha.min=0;alpha.max=100;alpha.value=100;alpha.setAttribute('aria-label',f.name+' opacity')
+ const details=el(wrap,'details'),status=el(details,'summary',(f.size/1e6).toFixed(1)+' MB · '+(f.path||'Ready'))
+ const note=el(details,'div'),sub=el(details,'div');sub.className='sublevels'
+ const group=new T.Group();ctx.root.add(group)
+ const ext=extOf(f)
+ const row={group,check,alpha,status,sub,note,color:({dwg:0xffce3a,dxf:0xf78025,kmz:0x38faff,kml:0x38faff,csv:0xff4d81})[ext]||0xbeff48}
+ ctx.rows.push(row)
+ alpha.oninput=()=>fade(group,alpha.value/100)
+ row.run=async()=>{
+ group.visible=check.checked;dirty=true
+ if(!check.checked||row.loaded||row.busy)return
+ row.busy=true
+ try{
+ status.textContent='Reading '+f.name+'…'
+ if(custom)await custom(ctx,row)
+ else if(/^tiff?$/.test(ext))await raster(ctx,row,f)
+ else{
+ row.data=await readPaths(ctx,f)
+ if(project!==ctx)return
+ vectors(ctx,row)
+ if(row.data.note)note.textContent=(ext==='dwg'||ext==='dxf'?'Not drawn as original entities · ':'')+row.data.note
+ }
+ row.loaded=true;fade(group,alpha.value/100)
+ }catch(e){check.checked=false;group.visible=false;status.textContent='Could not show · '+e.message;dirty=true}
+ finally{row.busy=false}
+ }
+ check.onchange=row.run;return row
+}
+
+
+async function raster(ctx,row,file){
+ await library('geotiff@2.1.3/dist-browser/geotiff.js')
+ const blob=await rawFile(file)
+ if(project!==ctx)return
+ const tif=await window.GeoTIFF.fromBlob(blob,{cache:false})
+ let image=await tif.getImage()
+ const [left,bottom,right,top]=image.getBoundingBox(),keys=image.getGeoKeys()||{}
+ const code=keys.ProjectedCSTypeGeoKey||keys.GeographicTypeGeoKey
+ let transform
+ if(code&&String(code)!==ctx.code)transform=window.proj4(definition(code),definition(ctx.code))
+ const {origin,min,max,center}=ctx.geo
+ const convert=transform?(x,y)=>transform.forward([x,y]):(x,y)=>[x,y]
+ const midpoint=convert((left+right)/2,(bottom+top)/2)
+ if(Math.abs(midpoint[0]-center[0])>Math.abs(right-left)+(max[0]-min[0])||Math.abs(midpoint[1]-center[1])>Math.abs(top-bottom)+(max[1]-min[1]))throw Error('Raster and survey extents do not overlap')
+ const photo=image.getSamplesPerPixel()>=3
+ const limit=photo?2048:480
+ const noData=image.getGDALNoData()
+ const count=await tif.getImageCount()
+ for(let i=1;i<count;i++){
+ const overview=await tif.getImage(i)
+ if(overview.getSamplesPerPixel()===image.getSamplesPerPixel()&&overview.getWidth()>=limit&&overview.getWidth()<image.getWidth())image=overview
+ }
+ const W=image.getWidth(),H=image.getHeight()
+ const ratio=Math.min(1,limit/Math.max(W,H)),w=Math.max(2,Math.round(W*ratio)),h=Math.max(2,Math.round(H*ratio))
+ const out=photo?new Uint8Array(w*h*4):new Float32Array(w*h)
+ const samples=photo?(image.getSamplesPerPixel()===4?[0,1,2,3]:[0,1,2]):[0]
+ const rows=Math.max(1,Math.floor(5000000/(W*samples.length)*ratio))
+ let lo=Infinity,hi=-Infinity
+ for(let y=0;y<h;y+=rows){
+ if(project!==ctx)return
+ const end=Math.min(h,y+rows)
+ row.status.textContent='Decoding '+Math.floor(y*100/h)+'%'
+ const data=await image.readRasters({window:[0,Math.floor(y*H/h),W,Math.floor(end*H/h)],width:w,height:end-y,samples,interleave:true})
+ for(let i=0;i<(end-y)*w;i++){
+ const k=y*w+i
+ if(photo){
+ const a=samples.length*i
+ out[k*4]=data[a];out[k*4+1]=data[a+1];out[k*4+2]=data[a+2];out[k*4+3]=samples.length===4?data[a+3]:255
+ }else{
+ const v=data[i]
+ if(!isFinite(v)||v===noData||Math.abs(v)>100000){out[k]=NaN;continue}
+ out[k]=v;lo=Math.min(lo,v);hi=Math.max(hi,v)
+ }
+ }
+ if(y%5===0)await new Promise(r=>setTimeout(r,0))
+ }
+ if(photo){
+ const texture=new T.DataTexture(out,w,h,T.RGBAFormat);texture.colorSpace=T.SRGBColorSpace
+ texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearFilter;texture.needsUpdate=true
+ const z=min[2]-Math.max(.5,(max[2]-min[2])*.015)
+ const plane=quad(ctx,texture,[[left,top],[right,top],[left,bottom],[right,bottom]].map(p=>convert(...p)),z)
+ row.group.add(plane)
+ row.status.textContent='Orthomosaic · '+w+' × '+h+' preview'
+ const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Drape over survey')
+ b.onchange=()=>{
+ plane.geometry.dispose()
+ plane.geometry=b.checked?drapeGrid(ctx,convert,left,bottom,right,top):planeGeometry(ctx,[[left,top],[right,top],[left,bottom],[right,bottom]].map(p=>convert(...p)),z)
+ plane.material.depthTest=!b.checked;plane.renderOrder=b.checked?10:0;dirty=true
+ }
+ }else{
+ if(!isFinite(lo))throw Error('No elevation samples')
+ const pos=new Float32Array(w*h*3),rgb=new Float32Array(w*h*3),index=[]
+ const colors=palette.map(x=>new T.Color(x)),color=new T.Color()
+ const breaks=Array.from({length:9},(_,i)=>lo+(hi-lo)*i/8)
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+ const k=j*w+i,v=out[k]
+ if(!isFinite(v))continue
+ const [x,y]=convert(left+(i+.5)*(right-left)/w,top-(j+.5)*(top-bottom)/h)
+ pos.set([x-origin[0],y-origin[1],v-origin[2]],k*3)
+ const t=Math.min(8,8*(v-lo)/(hi-lo||1)),a=Math.min(7,Math.floor(t))
+ color.copy(colors[a]).lerp(colors[a+1],t-a).toArray(rgb,k*3)
+ if(i&&j&&isFinite(out[k-1])&&isFinite(out[k-w])&&isFinite(out[k-w-1]))index.push(k-w-1,k-1,k,k-w-1,k,k-w)
+ }
+ const geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('color',new T.BufferAttribute(rgb,3));geo.setIndex(index)
+ const surface=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-1}))
+ surface.renderOrder=6;row.group.add(surface)
+ row.status.textContent=lo.toFixed(2)+' – '+hi.toFixed(2)+' · '+w+' × '+h+' surface'
+ const bar=el(row.note,'div');bar.style.cssText='height:12px;border-radius:5px;background:linear-gradient(to right,'+palette.join(',')+')'
+ const labels=el(row.note,'div');labels.style.cssText='display:flex;justify-content:space-between;font:11px monospace'
+ breaks.forEach((n,i)=>{if(i%2===0)el(labels,'span',n.toFixed(1))})
+ const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Show above survey')
+ b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}
+ el(row.note,'div','Hide the 3D survey or reduce its opacity to see lower elevations.')
+ }
+}
+function planeGeometry(ctx,pts,z){
+ const g=new T.BufferGeometry(),o=ctx.geo.origin
+ g.setAttribute('position',new T.Float32BufferAttribute(pts.flatMap(([x,y])=>[x-o[0],y-o[1],z-o[2]]),3))
+ g.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,0,1,1,1],2));g.setIndex([0,2,1,1,2,3]);return g
+}
+function quad(ctx,map,pts,z){
+ return new T.Mesh(planeGeometry(ctx,pts,z),new T.MeshBasicMaterial({map,side:T.DoubleSide,transparent:true,alphaTest:.01}))
+}
+function drapeGrid(ctx,convert,left,bottom,right,top){
+ const g=new T.PlaneGeometry(1,1,300,300),attr=g.attributes.position,uv=g.attributes.uv,o=ctx.geo.origin
+ for(let i=0;i<attr.count;i++){
+ const u=uv.getX(i),v=1-uv.getY(i),[x,y]=convert(left+u*(right-left),top-v*(top-bottom))
+ attr.setXYZ(i,x-o[0],y-o[1],ctx.height(x,y)-o[2]+.2);uv.setY(i,v)
+ }
+ return g
+}
+
+$('enableTiles').onclick=async()=>{
+ const key=$('tileKey').value.trim(),ctx=project
+ if(!key||!ctx?.code){$('tileNote').textContent='Enter a restricted key and confirm the model EPSG first.';return}
+ if(ctx.tiles){ctx.tiles.check.checked=true;ctx.tiles.run();return}
+ const row=makeRow(ctx,{name:'Google satellite',size:0},async(ctx,row)=>{
+ const host='https://tile.googleapis.com/'
+ async function get(path,init){
+ const res=await fetch(host+path,{...init,cache:'no-store'})
+ if(!res.ok)throw Error('Google Maps '+res.status+'. Check key restrictions, API and billing.')
+ return res
+ }
+ const session=(await (await get('v1/createSession?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:'satellite',language:'en-US',region:'IN'})})).json()).session
+ const query=new URLSearchParams({session,key})
+ const {center,max,min}=ctx.geo,conv=window.proj4('EPSG:4326',definition(ctx.code))
+ const [lon,lat]=conv.inverse(center.slice(0,2)),length=Math.max(max[0]-min[0],max[1]-min[1])
+ const zoom=Math.min(19,Math.max(1,Math.floor(Math.log2(40075016*Math.cos(lat*Math.PI/180)/length))+1)),n=2**zoom
+ const cx=Math.floor((lon+180)*n/360),cy=Math.floor(n*(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2)
+ const coord=(x,y)=>[360*x/n-180,Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI]
+ const [west,north]=coord(cx-2,cy-2),[east,south]=coord(cx+3,cy+3)
+ const attr=await (await get('tile/v1/viewport?'+query+'&'+new URLSearchParams({north,south,east,west,zoom}))).json()
+ if(!attr.copyright)throw Error('No tile attribution available')
+ const credit=$('tileCredit')
+ credit.replaceChildren()
+ const logo=el(credit,'img');logo.alt='Google Maps';logo.src='https://maps.gstatic.com/mapfiles/api-3/images/google4.png'
+ credit.append('Google Maps · '+attr.copyright)
+ const draw=()=>credit.hidden=!(row.check.checked&&ctx===project)
+ row.check.addEventListener('change',draw)
+ row.group.visible=false
+ for(let x=cx-2;x<=cx+2;x++)for(let y=cy-2;y<=cy+2;y++){
+ if(project!==ctx)return
+ const data=await (await get('v1/2dtiles/'+zoom+'/'+x+'/'+y+'?'+query)).blob()
+ const map=new T.Texture(await createImageBitmap(data));map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true
+ row.group.add(quad(ctx,map,[[x,y],[x+1,y],[x,y+1],[x+1,y+1]].map(p=>conv.forward(coord(...p))),min[2]-Math.max(2,(max[2]-min[2])*.04)))
+ }
+ draw();row.group.visible=row.check.checked;row.status.textContent='Google satellite · zoom '+zoom
+ })
+ ctx.tiles=row;row.check.checked=true;$('tileNote').textContent='See the Google satellite layer above.';await row.run()
+ if(!row.loaded){ctx.tiles=null;row.check.disabled=true}
+}
+
+$('jumpLayers').onclick=()=>{$('layers').open=true;$('layers').scrollIntoView({behavior:'smooth',block:'center'})}
 const p=new URLSearchParams(location.hash.slice(1))
 if(p.get('pin')){locate(p.get('pin'));toggleMap(true)}
 if(p.get('id')){

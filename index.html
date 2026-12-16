@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 1.9</title>
+<title>Orbit • 3D model viewer · 2.0</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -155,6 +155,14 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #distanceLine{display:block;height:6px;border:solid white;border-width:0 2px 2px;margin:2px auto}
 #studio #stage #tools{max-width:calc(100% - var(--rightEdge,18px) - 96px)}
 #studio #stage #tools select{min-width:0}
+#studio #stage #sizeToggle{flex:none;padding:5px 8px;font-size:12px}
+#studio #stage #sizeToggle[aria-expanded=true]{background:#85e6c6;color:#0a191d}
+#pointMenu{position:absolute;right:0;top:calc(100% + 6px);width:min(238px,100%);padding:12px;border:1px solid #446365;border-radius:10px;background:#0d1b20fa;color:#effaf9;font:600 13px system-ui;box-shadow:0 5px 20px #0007}
+#pointMenu output{float:right;color:#91efd0;font-variant-numeric:tabular-nums}
+#pointMenu input{display:block;width:100%;height:25px;margin:4px 0 10px;accent-color:#83edca;cursor:pointer}
+#studio #stage #pointMenu button{padding:4px 9px;font-size:12px}
+#studio #stage #sizeDone{float:right;background:#85e6c6;color:#0a191d}
+#studio #stage #tools:has(#pointMenu:not([hidden])){z-index:5}
 #studio #stage #textToggle{white-space:nowrap;flex:none;font-size:12px;padding:5px 9px}
 #studio #stage #elevate{padding:5px 8px;font-size:12px}
 #studio #stage aside{max-width:min(42%,calc(100% - var(--rightEdge,18px) - 98px))}
@@ -291,6 +299,14 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="tools">
 <select id="tool" aria-label="Measure"><option value="">Inspect / Measure</option><option value="xyz">XYZ coordinates</option><option value="distance">Distance</option><option value="area">Plan area</option><option value="angle">Angle</option></select>
 <select id="layer" aria-label="Surface layer"><option value="">Original materials</option><option value="map">Texture only</option><option value="clay">Solid</option><option value="wire">Wireframe</option><option value="normal">Normals</option><option value="height">Elevation colours</option></select><button id="elevate" aria-pressed="false" hidden>Elevation</button><button type="button" id="textToggle" aria-pressed="true" hidden>Text on</button>
+<button id="sizeToggle" type="button" aria-expanded="false" aria-controls="pointMenu" hidden>Points</button>
+<div id="pointMenu" hidden>
+<div id="markerRow"><label for="markerSize">Point size</label><output id="markerValue" for="markerSize">10 px</output>
+<input id="markerSize" type="range" min="2" max="32" value="10" step="1"></div>
+<div id="cloudRow"><label for="cloudSize">Cloud point size</label><output id="cloudValue" for="cloudSize">4 px</output>
+<input id="cloudSize" type="range" min="1" max="16" value="4" step="1"></div>
+<button type="button" id="sizeReset">Reset sizes</button>
+<button type="button" id="sizeDone">Done</button></div>
 </div>
 <div id="featurePanel" hidden role="region" aria-label="Feature information"><div><b id="featureName"></b><button id="closeFeature" type="button" aria-label="Close information">×</button></div><dl id="featureBody"></dl></div><div id="curtain" hidden></div><svg id="marks" width="100%" height="100%"></svg>
 <div id="measure" hidden><div id="result" role="status"></div>
@@ -578,11 +594,12 @@ function sourceOnPath(pts,x,y){
 function featureHit(row,x,y,tol){
  const w=canvas.clientWidth,h=canvas.clientHeight
  const pv=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
- let best=null,limit=tol*tol
+ let best=null,limit=Infinity
  row.group.traverseVisible(o=>{
  const refs=o.userData.features
  if(!(refs||o.isPoints)||!o.material.visible||o.material.opacity<=0)return
  const pos=o.geometry.attributes.position,point=o.isPoints
+ const radius=point?Math.max(tol,(o.material.size||+cloudSize.value)/2+1):tol
  const mat=new T.Matrix4().multiplyMatrices(pv,o.matrixWorld)
  const a=new T.Vector4(),b=new T.Vector4()
  let index=-1,blend=0
@@ -599,7 +616,7 @@ function featureHit(row,x,y,tol){
  t=T.MathUtils.clamp(-(ax*dx+ay*dy)/(dx*dx+dy*dy||1),0,1)
  }
  const d=(ax+t*dx)**2+(ay+t*dy)**2
- if(d>=limit)continue
+ if(d>=limit||d>radius*radius)continue
  limit=d;index=i;blend=point?0:t*a.w/((1-t)*b.w+t*a.w)
  }
  if(index<0)return
@@ -890,6 +907,50 @@ function roundMaterial(m){
  m.needsUpdate=true
  return m
 }
+const markerSize=$('markerSize'),cloudSize=$('cloudSize')
+function showSizes(open){
+ $('pointMenu').hidden=!open
+ $('sizeToggle').setAttribute('aria-expanded',String(open))
+}
+function syncSizes(){
+ const rows=project?.rows.filter(r=>r.check.checked)||[]
+ const markers=rows.some(r=>r.hasMarkers)
+ const cloud=objects.some(o=>o.isPoints)||rows.some(r=>r.cloudSlider)
+ $('markerRow').hidden=!markers;$('cloudRow').hidden=!cloud
+ $('sizeToggle').hidden=!markers&&!cloud
+ if(!markers&&!cloud)showSizes(false)
+}
+function applySizes(kind){
+ $('markerValue').textContent=markerSize.value+' px'
+ $('cloudValue').textContent=cloudSize.value+' px'
+ const size=+cloudSize.value
+ if(kind!=='markers')objects.forEach((o,i)=>{
+ if(!o.isPoints)return
+ for(const m of [o.material,originals[i]].flat()){
+ if(m?.isPointsMaterial)m.size=size
+ if(m?.uniforms?.pointPx)m.uniforms.pointPx.value=size
+ }
+ })
+ for(const row of project?.rows||[]){
+ if(row.cloudSlider&&kind!=='markers')row.cloudSlider.value=size
+ if(!row.hasMarkers&&!row.cloudSlider)continue
+ row.group.traverse(o=>{
+ if(!o.isPoints)return
+ if(o.userData.features)o.material.size=+markerSize.value
+ else if(kind!=='markers')o.material.size=size
+ })
+ }
+ dirty=true
+}
+$('sizeToggle').onclick=()=>showSizes($('pointMenu').hidden)
+$('sizeDone').onclick=()=>showSizes(false)
+$('sizeReset').onclick=()=>{markerSize.value=10;cloudSize.value=4;applySizes()}
+markerSize.oninput=()=>applySizes('markers')
+cloudSize.oninput=()=>applySizes('cloud')
+document.addEventListener('pointerdown',e=>{
+ if(!$('pointMenu').hidden&&!e.target.closest('#pointMenu,#sizeToggle'))showSizes(false)
+})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')showSizes(false)})
 function roundPoints(options){return roundMaterial(new T.PointsMaterial(options))}
 function elevationMaterial(isPoint=false){
  const matrix=new T.Matrix4()
@@ -900,8 +961,8 @@ function elevationMaterial(isPoint=false){
  lo=ref.min[2]-ref.origin[2];hi=ref.max[2]-ref.origin[2]
  }
  return new T.ShaderMaterial({
- uniforms:{source:{value:matrix},cuts:{value:breaks().map(v=>ref?v-ref.origin[2]:(v-baseY)/scale)},colors:{value:palette.map(hex=>new T.Color(hex).convertLinearToSRGB())}},
- vertexShader:'uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_PointSize=4.0;gl_Position=projectionMatrix*viewMatrix*p;}',
+ uniforms:{pointPx:{value:+cloudSize.value},source:{value:matrix},cuts:{value:breaks().map(v=>ref?v-ref.origin[2]:(v-baseY)/scale)},colors:{value:palette.map(hex=>new T.Color(hex).convertLinearToSRGB())}},
+ vertexShader:'uniform float pointPx;uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_PointSize=pointPx;gl_Position=projectionMatrix*viewMatrix*p;}',
  fragmentShader:'varying float level;uniform float cuts[9];uniform vec3 colors[9];void main(){'+(isPoint?circleMask:'')+'vec3 c=colors[0];for(int i=0;i<8;i++){float f=clamp((level-cuts[i])/max(0.0000001,cuts[i+1]-cuts[i]),0.,1.);c=mix(c,colors[i+1],f);}gl_FragColor=vec4(c,1.);}'
  })
 }
@@ -1052,7 +1113,7 @@ function show(obj,name,kind){
  }
  priorSurface='';bands=null;baseY=box.getCenter(new T.Vector3()).y
  scale=radius;model=obj;obj.scale.setScalar(1/radius);obj.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-1/radius)
- dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit();inspect();readGIS(obj);levels();resetMeasure()
+ dirty=true;scene.add(obj);$('title').textContent=name;$('label').textContent=kind;fit();inspect();syncSizes();applySizes();readGIS(obj);levels();resetMeasure()
 }
 function viewport(){
  const w=stage.clientWidth,h=stage.clientHeight
@@ -2594,6 +2655,10 @@ $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].
 $('share').onclick=async()=>{
  if(link&&project&&!pdfBack){
  const hash=new URLSearchParams(link.split('#')[1])
+ for(const input of [markerSize,cloudSize]){
+ if(input.value!==input.defaultValue)hash.set(input.id,input.value)
+ else hash.delete(input.id)
+ }
  if(project.textOn===false)hash.set('text','off')
  else hash.delete('text')
  if(project.manualOrder)hash.set('stack',orderedRows(project).filter(r=>r.file.id).map(r=>r.file.id).join(','))
@@ -2647,7 +2712,7 @@ function resetLayerUI(){
 }
 function disposeProject(){
  dismissProbe()
- switchSwipe(false);$('swipe').hidden=true;$('textToggle').hidden=true
+ showSizes(false);$('sizeToggle').hidden=true;switchSwipe(false);$('swipe').hidden=true;$('textToggle').hidden=true
  resetLayerUI()
  ++layerGeneration
  if(project){
@@ -2761,7 +2826,7 @@ function setupPicker(files,baseFile){
 }
 function attachProject(files){
  disposeProject()
- if(!ref)return
+ if(!ref){syncSizes();return}
  setupPicker(files,primary)
  const items=layerFiles(files).filter(f=>f.id!==primary?.id||!!model.userData.frame)
  const root=new T.Group()
@@ -2992,14 +3057,14 @@ function clearGroup(group){
  group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.clear()
 }
 // Project the survey Z axis at the view centre. Keep a readable fallback in plan view.
-function uprightLabel(t,x,y,matrix,axis){
+function uprightLabel(t,x,y,matrix,axis,lift=9){
  const e=matrix.elements,k=axis*4
  const dx=e[k]*canvas.clientWidth,dy=-e[k+1]*canvas.clientHeight
  const len=Math.hypot(dx,dy),ratio=len/Math.max(1e-10,Math.hypot(e[k],e[k+1],e[k+3])*canvas.clientHeight)
  const plan=ratio<.15||dy>=0
  const angle=plan?0:Math.atan2(dx,-dy)*180/Math.PI
  const rise=plan?1:Math.min(1,Math.max(.72,ratio))
- t.setAttribute('transform','translate('+x+' '+y+') rotate('+angle+') translate(0 -9) scale(1 '+rise+')')
+ t.setAttribute('transform','translate('+x+' '+y+') rotate('+angle+') translate(0 -'+lift+') scale(1 '+rise+')')
 }
 function syncTextControls(){
  const ctx=project,on=ctx?.textOn!==false
@@ -3047,7 +3112,7 @@ function drawContourLabels(svg){
  if(used.has(a+','+b))continue
  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)used.add(i+','+j)
  const t=document.createElementNS(svg.namespaceURI,'text')
- uprightLabel(t,x,y,matrix,2);t.setAttribute('fill','#'+((r.overrides.get(l.layer)??l.rgb)&0xffffff).toString(16).padStart(6,'0'))
+ uprightLabel(t,x,y,matrix,2,r.hasMarkers&&!l.contour?Math.max(9,+markerSize.value/2+4):9);t.setAttribute('fill','#'+((r.overrides.get(l.layer)??l.rgb)&0xffffff).toString(16).padStart(6,'0'))
  t.textContent=l.text;group.append(t)
  if(!tool.value){
  t.style.pointerEvents='visiblePainted';t.style.cursor='pointer'
@@ -3106,7 +3171,7 @@ function vectors(ctx,row){
  if(!row.check.checked){row.check.checked=true;row.group.visible=true;row.order=++ctx.sequence;surfaceStack()}
  dirty=true
  }
- row.labelPoints=[];row.quick?.remove();let sync=()=>{}
+ row.hasMarkers=false;row.labelPoints=[];row.quick?.remove();let sync=()=>{}
  row.overrides??=new Map()
  const items=cad?row.data.layers.slice().sort((a,b)=>a.name.localeCompare(b.name)):[...groups.keys()].map(name=>({name}))
  if(cad){
@@ -3127,7 +3192,8 @@ function vectors(ctx,row){
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.Float32BufferAttribute(coords,3))
  const options={color:colour,toneMapped:false,transparent:true,depthTest:!cad&&!drape,depthWrite:false}
- const item=point?new T.Points(geo,roundPoints({...options,size:10,sizeAttenuation:false})):new T.LineSegments(geo,new T.LineBasicMaterial(options))
+ if(point)row.hasMarkers=true
+ const item=point?new T.Points(geo,roundPoints({...options,size:+markerSize.value,sizeAttenuation:false})):new T.LineSegments(geo,new T.LineBasicMaterial(options))
  item.renderOrder=cad?(/contour|isoline/i.test(name)?110:point?102:100):(point?32:30);item.userData.source=colour;item.userData.features=point?g.dotRefs:g.lineRefs;node.add(item)
  }
  }
@@ -3321,7 +3387,7 @@ async function cloudOverlay(ctx,row,f,signal){
  if(rgb)geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
  geo.computeBoundingBox()
  if(!intersects(geo.boundingBox)){geo.dispose();return}
- const mat=roundPoints({size:4,sizeAttenuation:false,transparent:true,depthTest:false,depthWrite:false,vertexColors:!!rgb,color:rgb?0xffffff:0x40eaff})
+ const mat=roundPoints({size:+cloudSize.value,sizeAttenuation:false,transparent:true,depthTest:false,depthWrite:false,vertexColors:!!rgb,color:rgb?0xffffff:0x40eaff})
  const cloud=new T.Points(geo,mat)
  cloud.renderOrder=20;row.group.add(cloud);total+=xyz.length/3
  fade(cloud,row.alpha.value/100)
@@ -3404,7 +3470,9 @@ async function cloudOverlay(ctx,row,f,signal){
  if(!total)throw Error('No sampled points overlap. Check projection and survey extent.')
  row.status.textContent=total.toLocaleString()+' points · preview'
  const label=el(row.note,'label','Point size '),size=el(label,'input')
- size.type='range';size.min=1;size.max=10;size.value=4
+ row.cloudSlider=size
+ size.type='range';size.min=1;size.max=16;size.value=cloudSize.value
+ row.group.children.forEach(o=>o.material.size=+size.value)
  size.oninput=()=>{row.group.children.forEach(o=>o.material.size=+size.value);dirty=true}
 }
 // The stack is listed front to back. The original survey stays the coordinate reference.
@@ -3541,7 +3609,7 @@ function renderSurvey(){
 }
 function syncOrder(ctx){
  if(!ctx||ctx!==project)return
- syncSwipe(ctx);syncTextControls()
+ syncSwipe(ctx);syncTextControls();syncSizes()
  const all=orderedRows(ctx),list=$('orderList')
  $('stackPanel').hidden=all.length<2
  for(const child of [...list.children])if(!all.some(r=>r.line===child))child.remove()
@@ -4072,6 +4140,7 @@ $('jumpLayers').onclick=()=>{
  reveal('layers')
 }
 const p=new URLSearchParams(location.hash.slice(1))
+for(const input of [markerSize,cloudSize])if(p.has(input.id))input.value=p.get(input.id)
 if(p.get('pin')){locate(p.get('pin'));toggleMap(true)}
 if(p.get('id')){
  $('label').textContent='Loading project…'

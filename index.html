@@ -21,14 +21,14 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <select id="axis" aria-label="Vertical axis in viewer"><option value="y">Y up</option><option value="z">Z up</option></select>
 <button id="undo">Undo</button><button id="clear">Clear</button></div><nav><button id="fit">Reset</button><button id="spin" aria-pressed="false">Auto rotate</button><button id="full">Full screen</button></nav></section><div id="sat" hidden>
 <div class="bar"><b>Google Satellite</b><button id="closeMap" aria-label="Close satellite map">×</button></div>
-<div hidden id="gis"><b>OBJ centre · source coordinates</b><span id="center"></span><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
+<div hidden id="gis"><b>OBJ centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
 <p id="mapInfo">Right-click the site in Google Maps to copy its latitude and longitude.</p>
 <iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open Google Maps ↗</a><button id="clearPin">Clear location</button></div>
 </div></div>
 <footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan<button id="local">Preview local files</button></footer>
-<input type="file" multiple hidden id="files" accept=".glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
-<details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Keep one OBJ, GLB, glTF, FBX, STL, PLY or 3DS model per folder. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Paste the folder URL above, check the preview and copy the client link.</p></details>
+<input type="file" multiple hidden id="files" accept=".prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
+<details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, enter the source EPSG under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Keep one OBJ, GLB, glTF, FBX, STL, PLY or 3DS model per folder. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Paste the folder URL above, check the preview and copy the client link.</p></details>
 </main>
 <script>window.driveBrowserKey = "AIzaSyADO06-YrsszcZQdBAxL7txaDfDLDrf9xg";
 </script>
@@ -201,21 +201,62 @@ const xyz=v=>v.map((n,i)=>'XYZ'[i]+' '+n.toFixed(4)).join(' · ')
 function geoHeader(line){
  if(line.startsWith('#')&&header.length<16000)header+=line+'\n'
 }
+let sidecar='',hint='',source='',manual='',autoMap=false,activeFolder='',identity=''
+function detect(text){
+ const codes=new Set()
+ const add=c=>{if(/^\d{4,6}$/.test(c))codes.add(String(c))}
+ for(const m of text.matchAll(/\bEPSG(?:\s*(?::+|=|\s)\s*|\/0\/)(\d{4,6})\b/gi))add(m[1])
+ for(const m of text.matchAll(/(?:WGS[_\s-]*(?:19)?84[^\n]{0,45}?UTM|UTM(?=[^\n]{0,45}WGS[_\s-]*(?:19)?84))[_\s/-]*(?:zone[_\s-]*)?(\d{1,2})[_\s-]*(North|South|N|S)\b/gi)){
+ const zone=Number(m[1])
+ if(zone>=1&&zone<=60)add(String((/^s/i.test(m[2])?32700:32600)+zone))
+ }
+ if(/\+proj=utm\b/i.test(text)&&/\+datum=WGS84\b/i.test(text)){
+ const z=Number(text.match(/\+zone=(\d{1,2})\b/i)?.[1])
+ if(z>=1&&z<=60)add(String((/\+south\b/i.test(text)?32700:32600)+z))
+ }
+ const root=text.match(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(\d{4,6})"?\s*\]\s*\]\s*$/i)
+ if(root)add(root[1])
+ if(/^\s*(?:GEOGCS|GEOGCRS)\s*\[\s*"(?:GCS_)?WGS[ _]*(?:19)?84"/i.test(text))add('4326')
+ if(/^\s*(?:PROJCS|PROJCRS)\s*\[\s*"[^"]*(?:Pseudo[ _-]Mercator|Web_Mercator_Auxiliary_Sphere)"/i.test(text))add('3857')
+ return [...codes]
+}
+async function readCompanion(files,obj){
+ const stem=base(obj.name).replace(/\.obj$/,'')
+ const matches=files.filter(f=>/\.(prj|wkt)$/i.test(f.name)&&base(f.name).replace(/(?:\.obj)?\.(prj|wkt)$/,'')===stem)
+ if(matches.length!==1||matches[0].size>262144)return
+ try{sidecar=await (await matches[0].read()).text();meter.loaded=Math.max(0,meter.loaded-(matches[0].size||0))}catch{}
+}
+function remembered(){
+ try{return identity?localStorage.getItem(identity)||'':''}catch{return ''}
+}
+function saveProjection(code){
+ if(!identity)return
+ try{if(code)localStorage.setItem(identity,code);else localStorage.removeItem(identity)}catch{}
+}
+
 function readGIS(obj){
  ref=obj.userData.gis||null
  $('gis').hidden=!ref
  if(!ref)return
- const match=header.match(/\bEPSG[\s:=]+(\d{4,5})\b/i)
- const zone=header.match(/WGS\s*84[^\n]*UTM\s*(?:zone\s*)?(\d{1,2})\s*([NS])\b/i)
- crs=match?.[1]||(zone?String((zone[2].toUpperCase()==='S'?32700:32600)+Number(zone[1])):'')
+ const inside=detect(header),outside=detect(sidecar)
+ const unique=[...new Set([...inside,...outside])]
+ const conflict=unique.length>1
+ const anchor=ref.center.map(x=>x.toFixed(2)).join(',')
+ identity=activeFolder?'orbit-crs:'+activeFolder+':'+anchor:''
+ const fallback=hint&&(!p.has('at')||p.get('at')===anchor)?hint:''
+ hint=''
+ crs=conflict?'':unique[0]||fallback||remembered()
+ source=conflict?'Conflicting CRS tags':inside.length?'OBJ metadata':outside.length?'Projection file':fallback?'Shared model setting':crs?'Saved model setting':''
+ $('crsSource').textContent=source||(sidecar?'Unrecognised projection file':'No projection tag found')
  $('epsg').value=crs
  $('center').textContent=xyz(ref.center)
  $('extents').textContent='Min '+xyz(ref.min)+' | Max '+xyz(ref.max)
  $('metadata').textContent=header.split('\n').filter(x=>/geo|offset|epsg|origin|UTM|CRS|projection|datum|coordinate|WGS|survey|shift/i.test(x)).slice(0,8).join('\n')||'No coordinate system or offset tags detected in OBJ comments.'
  $('geoNote').textContent=crs?'Detected EPSG '+crs:'No CRS detected. Enter the source EPSG code to locate the model.'
- if(crs&&!pin)projectSite()
+ if(conflict)$('geoNote').textContent='Conflicting CRS tags. Confirm the source EPSG code.'
+ if(crs&&!pin)projectSite(true)
 }
-function projectSite(){
+function projectSite(auto=false){
  if(!ref)return
  const code=Number($('epsg').value.trim().replace(/^EPSG\s*:?\s*/i,''))
  let def
@@ -228,11 +269,14 @@ function projectSite(){
  try{
  const [lon,lat]=window.proj4(def,'EPSG:4326',[x,y])
  if(!isFinite(lat)||!isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error()
- locate(lat.toFixed(7)+','+lon.toFixed(7))
+ manual=auto&&['OBJ metadata','Projection file'].includes(source)?'':String(code)
+ if(manual)saveProjection(manual)
+ if(!auto)$('crsSource').textContent='Selected for this model'
+ locate(lat.toFixed(7)+','+lon.toFixed(7),true)
  $('geoNote').textContent='Map centred on model bounds using EPSG '+code+'.'
  }catch{$('geoNote').textContent='Conversion unavailable. Check the CRS and coordinates.'}
 }
-$('project').onclick=projectSite
+$('project').onclick=()=>projectSite(false)
 
 let meter
 function updateMeter(percent,detail){
@@ -269,7 +313,10 @@ function track(response,m){
 function refreshLink(){
  if(!link)return
  const hash=new URLSearchParams(link.split('#')[1])
- if(pin)hash.set('pin',pin);else hash.delete('pin')
+ hash.delete('epsg');hash.delete('at');hash.delete('pin')
+ if(pin&&!autoMap)hash.set('pin',pin)
+ if(autoMap&&manual&&ref){hash.set('epsg',manual);hash.set('at',ref.center.map(x=>x.toFixed(2)).join(','))}
+ if(pin)hash.set('sat','1');else hash.delete('sat')
  link=link.split('#')[0]+'#'+hash
  history.replaceState(null,'',link)
 }
@@ -281,12 +328,14 @@ function toggleMap(on){
 }
 $('satButton').onclick=()=>toggleMap($('sat').hidden)
 $('closeMap').onclick=()=>toggleMap(false)
-function locate(value){
+function locate(value,derived=false){
  const parts=value.trim().match(/(?:^|@|[?&](?:q|query|center)=|\/place\/)([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)(?=$|[,&/?#])/i)
  if(!parts||Math.abs(+parts[1])>90||Math.abs(+parts[2])>180){
  $('mapInfo').textContent='Enter latitude, longitude in decimal degrees. For short links, copy the coordinates from Google Maps first.'
  return
  }
+ autoMap=derived
+ if(!derived)manual=''
  pin=Number(parts[1])+','+Number(parts[2])
  $('coords').value=pin
  $('mapInfo').textContent='Reference only · This location is included in the client link.'
@@ -298,11 +347,11 @@ function locate(value){
 }
 $('pinForm').onsubmit=e=>{e.preventDefault();locate($('coords').value.replace(/%2c/ig,','))}
 function clearPin(){
- pin='';$('coords').value='';$('map').hidden=$('openMap').hidden=true;$('map').removeAttribute('src')
+ autoMap=false;manual='';pin='';$('coords').value='';$('map').hidden=$('openMap').hidden=true;$('map').removeAttribute('src')
  $('mapInfo').textContent='Right-click the site in Google Maps to copy its latitude and longitude.'
  refreshLink()
 }
-$('clearPin').onclick=clearPin
+$('clearPin').onclick=()=>{saveProjection('');clearPin()}
 
 function parseFolder(s){
  let u
@@ -513,7 +562,7 @@ async function build(files){
  msg.textContent='Loading geometry from Drive or local files…'
  const stream=obj.size>25000000&&obj.stream
  const job=(stream?obj.stream().then(response=>largeMesh(response,obj.size)):obj.read()).then(value=>({value}),error=>({error}))
- const material=await mtl.read()
+ const [material]=await Promise.all([mtl.read(),readCompanion(files,obj)])
  const manager=new T.LoadingManager(),urls=new Map()
  try{
  const source=await material.text()
@@ -552,14 +601,18 @@ async function build(files){
  show(group,obj.name,files[0].local?'LOCAL PREVIEW':'GOOGLE DRIVE')
  }finally{await job;dropDraft();if(model)model.visible=true;urls.forEach(url=>URL.revokeObjectURL(url))}
 }
-async function load(local){
+async function load(local,initial=false){
  beginMeter();header=''
- if(local){link=null;clearPin()}
+ link=null;identity='';sidecar='';manual='';activeFolder=''
+ if(!initial)clearPin()
  $('go').disabled=$('local').disabled=$('share').disabled=true
  msg.textContent='Opening model and textures…'
  try{
  const folder=local?null:parseFolder($('folder').value.trim())
+ activeFolder=folder?.id||''
+ hint=initial&&/^\d{4,5}$/.test(p.get('epsg'))?p.get('epsg'):''
  await build(local||await drive(folder))
+ if(autoMap)toggleMap(true)
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams(folder):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
@@ -580,7 +633,7 @@ if(p.get('id')){
  $('label').textContent='GOOGLE DRIVE'
  $('title').textContent='Loading model…'
  $('folder').value='https://drive.google.com/drive/folders/'+encodeURIComponent(p.get('id'))+'?resourcekey='+encodeURIComponent(p.get('resourceKey')||'')
- load()
+ load(null,true)
 }else{
  show(new T.Mesh(new T.TorusKnotGeometry(1,.34,300,12,2,3),new T.MeshStandardMaterial({color:0xe89153,metalness:.32,roughness:.32,flatShading:true})),'Copper weave','SAMPLE MODEL')
  msg.textContent=window.driveBrowserKey?'OBJ · GLB · glTF · FBX · STL · PLY · 3DS — include linked materials and textures.':'Try the sample or preview local files. Google Drive setup is pending.'

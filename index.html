@@ -4,10 +4,11 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
-section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:absolute;z-index:2}#tools{top:14px;right:14px;display:flex;gap:5px}#marks{inset:0;pointer-events:none;z-index:1}#panel,#measure{background:#13282df5;border:1px solid #516869;border-radius:12px;padding:12px;font-size:13px}#panel{right:14px;top:65px;width:255px;max-height:60%;overflow:auto;z-index:4}#measure{bottom:70px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center}#result{color:#a4ffdc;font-weight:650;margin-bottom:6px}section select,#tools button,#measure button,#panel button{border:1px solid #5f797d;color:white;background:#213a40;border-radius:8px;padding:8px;font:500 13px system-ui;cursor:pointer}#closePanel{float:right}#swatches>div{border-top:1px solid #41585b;padding:10px 0;overflow-wrap:anywhere;clear:both}#swatches canvas{width:100%;height:88px;object-fit:contain;background:#091a20;margin:6px 0}#swatches button{margin:3px}aside{max-width:40%}nav{z-index:3}#swatches input{accent-color:#72e6c6}#swatches i{display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #fff6;border-radius:4px;margin:0 5px}#stage:fullscreen{border-radius:0} @media(max-width:800px){#tools{top:70px;left:8px;right:8px;justify-content:center}#tools select{min-width:0;max-width:39%}#panel{top:115px}aside{max-width:94%}#measure{font-size:12px}#measure select,#measure button{padding:5px}section{height:76svh;min-height:520px}}#workspace.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px}#sat{border:1px solid #c6d5cf;background:white;border-radius:18px;padding:14px}#sat:not([hidden]){display:flex;flex-direction:column}#map{flex:1;border:0;min-height:300px;width:100%;border-radius:10px}.bar{display:flex;gap:6px;justify-content:space-between;align-items:center}#sat button,#sat input,#satButton{padding:8px 11px}#sat .bar:last-child{margin-top:10px}#mapInfo{margin:0 0 12px}#satButton[aria-expanded=true]{background:#116354;color:white}.split #tools{top:72px;left:8px;right:8px;justify-content:center}.split #tools select{min-width:0;max-width:37%}.split #panel{top:118px}.split aside{max-width:94%}header{gap:6px;flex-wrap:wrap}header strong{margin-right:auto}@media(max-width:850px){#workspace.split{grid-template-columns:1fr}#map{min-height:380px}header button,#satButton{font-size:12px;padding:8px}header strong{font-size:19px}}#loading:not([hidden]){display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-size:13px;color:#116354;font-variant-numeric:tabular-nums}#bar{height:12px;flex:1;width:0;accent-color:#116354}#bar::-webkit-progress-bar{background:#dbe6df;border-radius:8px}#bar::-webkit-progress-value{background:#118975;border-radius:8px}#gis{font-size:13px;overflow-wrap:anywhere;margin-top:8px}#gis input{min-width:0;width:100px;padding:8px}#metadata{white-space:pre-wrap}#gis p{margin:4px 0}#sat{min-width:0}#center{display:block;font-variant-numeric:tabular-nums}#percent{min-width:36px}</style>
+section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:absolute;z-index:2}#tools{top:14px;right:14px;display:flex;gap:5px}#marks{inset:0;pointer-events:none;z-index:1}#panel,#measure{background:#13282df5;border:1px solid #516869;border-radius:12px;padding:12px;font-size:13px}#panel{right:14px;top:65px;width:255px;max-height:60%;overflow:auto;z-index:4}#measure{bottom:70px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center}#result{color:#a4ffdc;font-weight:650;margin-bottom:6px}section select,#tools button,#measure button,#panel button{border:1px solid #5f797d;color:white;background:#213a40;border-radius:8px;padding:8px;font:500 13px system-ui;cursor:pointer}#closePanel{float:right}#swatches>div{border-top:1px solid #41585b;padding:10px 0;overflow-wrap:anywhere;clear:both}#swatches canvas{width:100%;height:88px;object-fit:contain;background:#091a20;margin:6px 0}#swatches button{margin:3px}aside{max-width:40%}nav{z-index:3}#swatches input{accent-color:#72e6c6}#swatches i{display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #fff6;border-radius:4px;margin:0 5px}#stage:fullscreen{border-radius:0} @media(max-width:800px){#tools{top:70px;left:8px;right:8px;justify-content:center}#tools select{min-width:0;max-width:39%}#panel{top:115px}aside{max-width:94%}#measure{font-size:12px}#measure select,#measure button{padding:5px}section{height:76svh;min-height:520px}}#workspace.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px}#sat{border:1px solid #c6d5cf;background:white;border-radius:18px;padding:14px}#sat:not([hidden]){display:flex;flex-direction:column}#map{flex:1;border:0;min-height:300px;width:100%;border-radius:10px}.bar{display:flex;gap:6px;justify-content:space-between;align-items:center}#sat button,#sat input,#satButton{padding:8px 11px}#sat .bar:last-child{margin-top:10px}#mapInfo{margin:0 0 12px}#satButton[aria-expanded=true]{background:#116354;color:white}.split #tools{top:72px;left:8px;right:8px;justify-content:center}.split #tools select{min-width:0;max-width:37%}.split #panel{top:118px}.split aside{max-width:94%}header{gap:6px;flex-wrap:wrap}header strong{margin-right:auto}@media(max-width:850px){#workspace.split{grid-template-columns:1fr}#map{min-height:380px}header button,#satButton{font-size:12px;padding:8px}header strong{font-size:19px}}#loading:not([hidden]){display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-size:13px;color:#116354;font-variant-numeric:tabular-nums}#bar{height:12px;flex:1;width:0;accent-color:#116354}#bar::-webkit-progress-bar{background:#dbe6df;border-radius:8px}#bar::-webkit-progress-value{background:#118975;border-radius:8px}#gis{font-size:13px;overflow-wrap:anywhere;margin-top:8px}#gis input{min-width:0;width:100px;padding:8px}#metadata{white-space:pre-wrap}#gis p{margin:4px 0}#sat{min-width:0}#center{display:block;font-variant-numeric:tabular-nums}#percent{min-width:36px}#chooser:not([hidden]){display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#e6efe9;padding:14px;border-radius:14px}#chooser label{flex:1 1 220px;min-width:0;font-size:13px;font-weight:600;color:#255649}#chooser select{display:block;margin-top:5px;width:100%;padding:11px;border-radius:8px;border:1px solid #bfcec6;color:#162f2c;background:white;font:15px system-ui}#openModel{color:white;background:#116354}#openModel:hover{background:#134d43}@media(max-width:580px){#openModel{width:100%}}</style>
 <header><strong><span>◈</span> Orbit</strong><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
 <main>
-<form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">View model →</button></form>
+<form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">List models</button></form>
+<div id="chooser" hidden><label>Model file<select id="modelPick" aria-label="Model file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Load model →</button></div>
 <p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
 <div id="loading" hidden><b id="percent">0%</b><progress aria-label="Model loading" id="bar" max="100" value="0"></progress><span id="amount"></span></div><div id="workspace"><section id="stage"><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b></aside>
 <div id="tools">
@@ -28,7 +29,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </div></div>
 <footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan<button id="local">Preview local files</button></footer>
 <input type="file" multiple hidden id="files" accept=".prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
-<details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, enter the source EPSG under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Keep one OBJ, GLB, glTF, FBX, STL, PLY or 3DS model per folder. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Paste the folder URL above, check the preview and copy the client link.</p></details>
+<details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, enter the source EPSG under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Paste the folder link, click List models and choose an OBJ, GLB, glTF, FBX, STL, PLY or 3DS file. Choose its material if needed, then click Load model. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Check the preview and copy the client link. The link opens the chosen file directly.</p></details>
 </main>
 <script>window.driveBrowserKey = "AIzaSyADO06-YrsszcZQdBAxL7txaDfDLDrf9xg";
 </script>
@@ -361,7 +362,6 @@ function parseFolder(s){
  return {id,resourceKey:u.searchParams.get('resourcekey')||''}
 }
 async function drive(folder){
- const stats=meter
  if(!window.driveBrowserKey)throw Error('Drive setup pending. The site owner must configure a restricted Google Drive API browser key. Local preview is available.')
  async function request(file,params){
  const url=new URL('https://www.googleapis.com/drive/v3/files'+(file===folder?'':'/'+encodeURIComponent(file.id)))
@@ -369,7 +369,7 @@ async function drive(folder){
  const headers=file.resourceKey?{'X-Goog-Drive-Resource-Keys':file.id+'/'+file.resourceKey}:{}
  const r=await fetch(url,{headers})
  if(!r.ok)throw Error('Drive request failed ('+r.status+'). Check link access, download permissions and API settings.')
- return file===folder?r:track(r,stats)
+ return file===folder?r:track(r,meter)
  }
  const list=[]
  let pageToken=''
@@ -378,7 +378,7 @@ async function drive(folder){
  const data=await r.json()
  list.push(...data.files);pageToken=data.nextPageToken
  }while(pageToken)
- return list.map(f=>({name:f.name,size:Number(f.size),stream:()=>request(f,{alt:"media"}),read:async()=> (await request(f,{alt:'media'})).blob()}))
+ return list.map(f=>({id:f.id,name:f.name,size:Number(f.size),stream:()=>request(f,{alt:"media"}),read:async()=> (await request(f,{alt:'media'})).blob()}))
 }
 const base=s=>s.replace(/\\/g,'/').split('/').pop().toLowerCase()
 
@@ -513,7 +513,17 @@ async function other(file,files,kind){
  const manager=new T.LoadingManager(),urls=new Map(),owned=new Set()
  try{
  if(['gltf','fbx','3ds','glb'].includes(ext)){
- for(const f of files.filter(f=>/\.(png|jpe?g|webp|bin)$/i.test(f.name))){
+ const candidates=files.filter(f=>/\.(png|jpe?g|webp|bin)$/i.test(f.name))
+ const needed=new Set(),decoder=new TextDecoder()
+ for(let i=0;i<data.byteLength&&needed.size<candidates.length;i+=524288){
+ const text=decoder.decode(new Uint8Array(data,i,Math.min(525312,data.byteLength-i))).toLowerCase()
+ for(const f of candidates){
+ const name=base(f.name)
+ if(text.includes(name)||text.includes(encodeURIComponent(name).toLowerCase()))needed.add(f)
+ }
+ }
+ targetFiles([file,...needed])
+ for(const f of needed){
  const url=URL.createObjectURL(await textureBlob(f));urls.set(base(f.name),url);owned.add(url)
  }
  }
@@ -601,31 +611,105 @@ async function build(files){
  show(group,obj.name,files[0].local?'LOCAL PREVIEW':'GOOGLE DRIVE')
  }finally{await job;dropDraft();if(model)model.visible=true;urls.forEach(url=>URL.revokeObjectURL(url))}
 }
-async function load(local,initial=false){
+
+const pick=$('modelPick'),matPick=$('matPick'),openModel=$('openModel')
+const isModel=f=>/\.(obj|glb|gltf|stl|ply|fbx|3ds)$/i.test(f.name)
+let inventory=[],currentFolder=null,busy=false
+function busyUI(state){
+ busy=state
+ for(const id of ['folder','go','local','modelPick','matPick','openModel'])$(id).disabled=state
+ if(!state)openModel.disabled=!pick.value||(!$('matField').hidden&&!matPick.value)
+}
+function forget(){
+ link=null;$('share').disabled=true;$('loading').hidden=true
+ clearPin()
+ history.replaceState(null,'',location.pathname+location.search)
+}
+function materialOptions(preferred){
+ const f=inventory.find(x=>x.id===pick.value)
+ const materials=inventory.filter(x=>/\.mtl$/i.test(x.name))
+ const use=f&&/\.obj$/i.test(f.name)&&materials.length
+ $('matField').hidden=!use
+ matPick.replaceChildren(new Option('Choose material…',''))
+ if(use){
+ const same=materials.filter(x=>base(x.name)===base(f.name).replace(/\.obj$/,'.mtl'))
+ for(const m of materials)matPick.add(new Option(m.name,m.id))
+ matPick.add(new Option('No material','-'))
+ matPick.value=preferred??(same.length===1?same[0].id:materials.length===1?materials[0].id:'')
+ }
+ openModel.disabled=!f||!!(use&&!matPick.value)
+}
+function populate(files,initial){
+ inventory=files
+ const models=files.filter(isModel).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+ if(!models.length)throw Error('No supported model found. Choose a folder containing OBJ, GLB, glTF, FBX, STL, PLY or 3DS files.')
+ pick.replaceChildren(new Option('Choose a model…',''))
+ for(const f of models){
+ const size=f.size?(' · '+(f.size/1e6).toLocaleString(undefined,{maximumFractionDigits:2})+' MB'):''
+ const duplicate=models.some(m=>m!==f&&m.name===f.name)
+ pick.add(new Option(f.name+size+(duplicate?' · '+f.id.slice(-6):''),f.id))
+ }
+ const wanted=initial?p.get('file'):null
+ pick.value=wanted||(models.length===1?models[0].id:'')
+ materialOptions(initial?p.get('mtl'):null)
+ $('chooser').hidden=false
+ msg.textContent=wanted&&!pick.value?'The linked model is no longer in this folder. Choose another file.':
+ models.length+' model'+(models.length===1?'':'s')+' found. Confirm your selection and click Load model.'
+ if(initial&&!$('matField').hidden&&!matPick.value)msg.textContent='Choose the matching MTL or No material before loading.'
+ return initial&&!p.has("choose")&&!openModel.disabled
+}
+async function listModels(local,initial=false){
+ if(busy)return
+ if(!initial)forget()
+ $('chooser').hidden=true
+ pick.replaceChildren()
+ busyUI(true);msg.textContent=local?'Checking files…':'Listing files in Google Drive…'
+ let start=false
+ try{
+ currentFolder=local?null:parseFolder($('folder').value.trim())
+ start=populate(local||await drive(currentFolder),initial)
+ if(!start&&initial){$('label').textContent='GOOGLE DRIVE';$('title').textContent='Choose a model above'}
+ }catch(e){msg.textContent=e.message;if(!model)$('title').textContent='Unable to list models'}
+ finally{busyUI(false)}
+ if(start)await load(initial)
+}
+function selection(){
+ const file=inventory.find(x=>x.id===pick.value)
+ if(!file||!isModel(file))throw Error('Select a model first.')
+ const material=$('matField').hidden?'':matPick.value
+ const files=inventory.filter(f=>isModel(f)?f===file:/\.mtl$/i.test(f.name)?f.id===material:true)
+ return {file,files,material}
+}
+pick.onchange=()=>{forget();materialOptions();msg.textContent='Click Load model to open your selection.'}
+matPick.onchange=()=>{forget();busyUI(false);msg.textContent='Click Load model to apply the material.'}
+openModel.onclick=()=>load(false)
+async function load(initial=false){
+ if(busy||openModel.disabled)return
+ const {file,files,material}=selection(),folder=currentFolder
+ busyUI(true)
  beginMeter();header=''
  link=null;identity='';sidecar='';manual='';activeFolder=''
  if(!initial)clearPin()
  $('go').disabled=$('local').disabled=$('share').disabled=true
  msg.textContent='Opening model and textures…'
  try{
- const folder=local?null:parseFolder($('folder').value.trim())
- activeFolder=folder?.id||''
- hint=initial&&/^\d{4,5}$/.test(p.get('epsg'))?p.get('epsg'):''
- await build(local||await drive(folder))
+ activeFolder=folder?folder.id+':'+file.id:''
+ hint=(initial||(p.has('choose')&&folder?.id===p.get('id')&&p.has('at')))&&/^\d{4,5}$/.test(p.get('epsg'))?p.get('epsg'):''
+ await build(files)
  if(autoMap)toggleMap(true)
- link=folder?location.href.split('#')[0]+'#'+new URLSearchParams(folder):null
+ link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id,...(material?{mtl:material}:{})}):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
  updateMeter(100,'Model ready')
  $('share').disabled=!link
  msg.textContent=link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.'
  }catch(e){$('amount').textContent='Loading stopped';if(!model)$('title').textContent='Unable to open model';msg.textContent=e.message}
- finally{$('go').disabled=$('local').disabled=false}
+ finally{busyUI(false)}
 }
-$('form').onsubmit=e=>{e.preventDefault();load()}
-$('folder').oninput=()=>{link=null;$('share').disabled=true;clearPin()}
+$('form').onsubmit=e=>{e.preventDefault();listModels(null)}
+$('folder').oninput=()=>{forget();$('chooser').hidden=true;inventory=[];currentFolder=null}
 $('local').onclick=()=>$('files').click()
-$('files').onchange=e=>{if(e.target.files.length)load([...e.target.files].map(f=>({name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
+$('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
 $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link);msg.textContent='Client link copied.'}catch{prompt('Copy this client link',link)}}
 const p=new URLSearchParams(location.hash.slice(1))
 if(p.get('pin')){locate(p.get('pin'));toggleMap(true)}
@@ -633,7 +717,7 @@ if(p.get('id')){
  $('label').textContent='GOOGLE DRIVE'
  $('title').textContent='Loading model…'
  $('folder').value='https://drive.google.com/drive/folders/'+encodeURIComponent(p.get('id'))+'?resourcekey='+encodeURIComponent(p.get('resourceKey')||'')
- load(null,true)
+ listModels(null,true)
 }else{
  show(new T.Mesh(new T.TorusKnotGeometry(1,.34,300,12,2,3),new T.MeshStandardMaterial({color:0xe89153,metalness:.32,roughness:.32,flatShading:true})),'Copper weave','SAMPLE MODEL')
  msg.textContent=window.driveBrowserKey?'OBJ · GLB · glTF · FBX · STL · PLY · 3DS — include linked materials and textures.':'Try the sample or preview local files. Google Drive setup is pending.'

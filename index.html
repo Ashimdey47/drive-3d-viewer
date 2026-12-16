@@ -549,6 +549,15 @@ async function drive(folder){
  const headers=file.resourceKey?{'X-Goog-Drive-Resource-Keys':file.id+'/'+file.resourceKey}:{}
  if(range)headers.Range=range
  let r
+ if(!params.q){
+ const publicLink=new URL('https://drive.usercontent.google.com/download')
+ publicLink.search=new URLSearchParams({id:file.id,export:'download',confirm:'t',...(file.resourceKey?{resourcekey:file.resourceKey}:{})})
+ try{
+ const direct=await fetch(publicLink,{credentials:'omit',headers:range?{Range:range}:{}})
+ if(direct.ok&&!direct.headers.get('content-type')?.includes('text/html')&&(!range||direct.status===206))return direct
+ await direct.body?.cancel()
+ }catch{}
+ }
  try{r=await fetch(url,{headers})}catch{throw Error('Transfer failed for '+(file.name||'Drive folder')+'. Check your connection or retry.')} 
  if(!r.ok)throw Error('Drive '+r.status+' · Check shared access and download permissions for '+(file.name||'folder'))
  return r
@@ -833,7 +842,7 @@ async function build(files){
  msg.textContent='Loading geometry from Drive or local files…'
  const stream=obj.size>25000000&&obj.stream
  const job=(stream?obj.stream().then(response=>largeMesh(response,obj.size)):obj.read()).then(value=>({value}),error=>({error}))
- const [material]=await Promise.all([mtl.read(),readCompanion(files,obj)])
+const [material]=await Promise.all([mtl.read().catch(()=>{textureWarning='Material unavailable. Showing geometry only.';return new Blob([])}),readCompanion(files,obj)])
  const manager=new T.LoadingManager(),urls=new Map()
  try{
  const source=(await material.text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,prefix,path)=>prefix+path.trim().replace(/"([^"]+)"|'([^']+)'/g,'$1$2').replace(/\\ /g,' ').replace(/%20/gi,' '))

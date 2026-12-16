@@ -343,7 +343,7 @@ function draw(){
  let result='Tap '+(mode==='distance'?'two points':mode==='angle'?'three points · second is vertex':'three or more boundary points in order')
  if(mode==='xyz'){
  result=ref?'Tap a point to read source XYZ':'Source XYZ available for OBJ models'
- if(ref&&a)result=xyz(ref.mesh.worldToLocal(a.clone()).toArray().map((n,i)=>n+ref.origin[i]))
+ if(ref&&a)result=xyz(ref.mesh.worldToLocal(a.clone()).toArray().map((n,i)=>n+ref.origin[i]-(i===2?a.orbitZ||0:0)))
  }else if(mode==='distance'&&b){
  const d=b.clone().sub(a).multiplyScalar(scale),v=d[axis];d[axis]=0
  result='3D '+dist(a.distanceTo(b)*scale)+' · Horizontal '+dist(d.length())+' · Rise '+dist(v)+''
@@ -387,6 +387,11 @@ function surfaceHit(x,y){
  const ray=new T.Ray(),inv=new T.Matrix4(),box=new T.Box3(),hits=[]
  const a=new T.Vector3(),b=new T.Vector3(),d=new T.Vector3(),pt=new T.Vector3()
  let best=null
+ for(const row of activeSurfaces()){
+ const top=caster.intersectObject(row.group,true)[0]
+ if(top){top.point.orbitZ=row.group.position.z;return top}
+ }
+ if(!model.visible)return null
  for(const o of objects){
  if(!o.visible||o.material.visible===false)continue
  const geo=o.geometry
@@ -413,11 +418,11 @@ function surfaceHit(x,y){
 let pointer=null,hoverTimer=0
 function updateCursor(){
  hoverTimer=0
- if(!pointer||!model||draft||!model.visible){$('cursor').hidden=true;return}
+ if(!pointer||!model||draft||(!model.visible&&!activeSurfaces().length)){$('cursor').hidden=true;return}
  const hit=surfaceHit(...pointer)
  $('cursor').hidden=!hit
  if(hit){
- const values=ref?ref.mesh.worldToLocal(hit.point.clone()).toArray().map((n,i)=>n+ref.origin[i]):model.worldToLocal(hit.point.clone()).toArray()
+ const values=ref?ref.mesh.worldToLocal(hit.point.clone()).toArray().map((n,i)=>n+ref.origin[i]-(i===2?hit.point.orbitZ||0:0)):model.worldToLocal(hit.point.clone()).toArray()
  $('cursor').textContent=ref&&/^(326|327)\d\d$/.test(String(crs))?xyz(values).replace('X ','Easting (X) ').replace('Y ','Northing (Y) '):xyz(values)
  }
 }
@@ -468,10 +473,10 @@ $('spacing').onchange=paint
 let legendKey='',priorSurface=''
 function levels(){
  const legend=$('legend')
- const active=project?.rows?.filter(r=>r.elevation&&r.group.visible&&Number(r.alpha.value)>0).at(-1)
+ const active=activeSurfaces()[0]
  const shade=layer.value==='height'
  const native=model?.userData.raster&&['','map'].includes(layer.value)
- const show=!!model&&(active||model.visible&&(shade||native)&&!model.userData.frame)
+ const show=!!model&&(active?!!active.elevation:model.visible&&(shade||native)&&!model.userData.frame)
  legend.hidden=!show
  $('elevate').hidden=!model||!!model.userData.frame
  $('elevate').setAttribute('aria-pressed',String(shade))
@@ -557,7 +562,9 @@ function requestDetail(){
 }
 async function sharpen(session){
  if(!['','map'].includes(layer.value)&&!layer.value.startsWith('channel'))return
- const textures=[...new Set(originals.flat().map(m=>m.map).filter(t=>t?.userData.detail))]
+ const maps=originals.flat().map(m=>m.map)
+ for(const row of project?.rows||[])if(row.group.visible&&row.textures)maps.push(...row.textures)
+ const textures=[...new Set(maps.filter(t=>t?.userData.detail))]
  const budget=Math.max(4096,Math.floor(8192/Math.sqrt(textures.length||1)))
  for(const t of textures){
  const src=t.userData.detail
@@ -1084,7 +1091,7 @@ async function imageURL(file){
 async function textureBlob(file){
  const blob=await file.read()
  if(!/\.jpe?g$/i.test(file.name))return blob
- msg.textContent='Preparing a smaller texture for this device…'
+ if(!file.overlay)msg.textContent='Preparing a smaller texture for this device…'
  const view=new DataView(await blob.slice(0,1048576).arrayBuffer())
  let w,h
  for(let i=2;i+10<view.byteLength&&view.getUint8(i)===255;){
@@ -1147,7 +1154,7 @@ function preview(pos,n){
  }else{draft.geometry.dispose();draft.geometry=geo}
  dirty=true
 }
-async function largeMesh(blob,total){
+async function largeMesh(blob,total,overlay){
  // Keep source arrays separate. A vertex may occur at several UV seams.
  let pos=new Float32Array(3*524288),uv=new Float32Array(2*524288)
  let nv=0,nt=0,mat='',origin,faces=0
@@ -1184,7 +1191,7 @@ async function largeMesh(blob,total){
  for await(const {lines} of chunks(blob)){
  for(const raw of lines){
  const line=raw.trim()
- if(line.startsWith('#')){geoHeader(line);continue}
+ if(line.startsWith('#')){if(!overlay)geoHeader(line);continue}
  if(!/^(v|vt|f|usemtl)\s/.test(line))continue
  const a=line.split(/\s+/)
  if(a[0]==='v'){
@@ -1203,6 +1210,7 @@ async function largeMesh(blob,total){
  vertex(a[1]);vertex(a[j-1]);vertex(a[j]);faces++
  }
  }
+ if(overlay){overlay();continue}
  if(nv!==previous&&(performance.now()-lastDraft>450||!draft)){preview(pos,nv);if(draft)previous=nv}
  msg.textContent=faces?'Building surface · '+faces.toLocaleString()+' triangles':'Reading terrain · '+nv.toLocaleString()+' vertices'
  }
@@ -2377,6 +2385,7 @@ function attachProject(files){
  root.matrixAutoUpdate=false;root.matrix.copy(ref.mesh.matrixWorld)
  scene.add(root)
  const ctx=project={root,geo:ref,files,workers:new Set(),rows:[],generation:layerGeneration,code:$('epsg').value}
+ ctx.flat=ref.min[2]===0&&ref.max[2]===0&&/^tiff?$/.test(extOf(primary));ctx.sequence=0
  ctx.height=(x,y)=>{ctx.sampler??=terrainSampler(ctx.geo);return ctx.sampler(x,y)}
  $('layers').hidden=false
  $('layers').open=!!items.length
@@ -2756,6 +2765,87 @@ $('zMode').onchange=()=>{
  try{vectors(project,r);fade(r.group,r.alpha.value/100)}catch(e){r.status.textContent=e.message}
  }
 }
+async function texturedOverlay(ctx,row,f,blob,signal,guard){
+ const read=file=>file.blob||file.raw(undefined,signal)
+ const dir=f.path||'',stem=base(f.name).replace(/\.obj$/,'')
+ const head=await blob.slice(0,524288).text()
+ const lib=textureKey(head.match(/^[ \t]*mtllib[ \t]+(.+)$/im)?.[1]||'')
+ const candidates=ctx.files.filter(a=>/\.mtl$/i.test(a.name))
+ const choose=(list,path)=>{
+ const local=list.filter(a=>(a.path||'')===path)
+ return local.length===1?local[0]:list.length===1?list[0]:null
+ }
+ const mtl=choose(candidates.filter(a=>base(a.name)===lib),dir)||choose(candidates.filter(a=>base(a.name)===stem+'.mtl'),dir)||choose(candidates.filter(a=>(a.path||'')===dir),dir)
+ const manager=new T.LoadingManager(),urls=new Map(),details=new Map()
+ let issue='',done
+ const ready=new Promise(ok=>done=ok)
+ manager.onLoad=done;manager.onError=()=>{issue='Texture decoding failed'}
+ manager.itemStart('obj')
+ try{
+ row.status.textContent='Reading materials…'
+ const source=mtl?(await (await read(mtl)).text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,p,s)=>p+s.trim().replace(/["']/g,'').replace(/\\ /g,' ').replace(/%20/gi,' ').replace(/\\/g,'/')):''
+ guard()
+ const images=ctx.files.filter(a=>/\.(jpe?g|png|webp)$/i.test(a.name))
+ const matches=images.filter(a=>source.toLowerCase().includes(base(a.name)))
+ for(const name of new Set(matches.map(a=>base(a.name)))){
+ const parts=matches.filter(a=>base(a.name)===name)
+ const image=choose(parts,mtl?.path||dir)||choose(parts,dir)
+ if(!image){issue='Ambiguous texture '+name;continue}
+ guard()
+ row.status.textContent='Loading '+image.name
+ const tex=await textureBlob({overlay:true,name:image.name,read:()=>read(image)})
+ guard()
+ const url=URL.createObjectURL(tex);urls.set(name,url)
+ if(previewSource.has(tex))details.set(url,previewSource.get(tex))
+ }
+ manager.setURLModifier(path=>{
+ const url=urls.get(textureKey(path))
+ if(url)return url
+ issue='Missing texture '+textureKey(path)
+ return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+ })
+ const mats=new MTLLoader(manager).parse(source,'')
+ mats.preload()
+ row.status.textContent='Building OBJ overlay…'
+ const origin=ctx.geo.origin
+ let mesh
+ if(blob.size>25000000){
+ const build=await largeMesh(blob,blob.size,guard)
+ guard()
+ const gis=build(mats).userData.gis
+ mesh=gis.mesh;mesh.rotation.set(0,0,0)
+ mesh.position.set(...gis.origin.map((v,i)=>v-origin[i]))
+ }else{
+ const text=(await blob.text()).replace(/^[ \t]*v\s+([-+.\deE]+)\s+([-+.\deE]+)\s+([-+.\deE]+)/gm,(_,x,y,z)=>'v '+(+x-origin[0])+' '+(+y-origin[1])+' '+(+z-origin[2]))
+ guard()
+ mesh=new OBJLoader(manager).setMaterials(mats).parse(text)
+ }
+ manager.itemEnd('obj');await ready;guard()
+ const fallback=Object.values(mats.materials).find(m=>m.map?.image)
+ const cache=new Map(),textures=new Set()
+ mesh.traverse(o=>{
+ if(!o.isMesh)return
+ const convert=m=>{
+ if(cache.has(m))return cache.get(m)
+ const map=o.geometry.attributes.uv?(m.map?.image?m.map:Object.keys(mats.materialsInfo).length===1?fallback?.map:null):null
+ if(map){
+ textures.add(map);map.colorSpace=T.SRGBColorSpace
+ map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+ const info=details.get(map.image.currentSrc||map.image.src)
+ if(info)map.userData.detail=info
+ map.needsUpdate=true
+ }
+ const out=new T.MeshBasicMaterial({map:map||null,color:map?0xffffff:m.color||0x95cdd4,transparent:true,side:T.DoubleSide,alphaTest:.01})
+ cache.set(m,out);return out
+ }
+ o.material=Array.isArray(o.material)?o.material.map(convert):convert(o.material)
+ })
+ row.textures=[...textures]
+ row.status.textContent=(textures.size?'Textured OBJ · '+textures.size+' map(s)':'OBJ · '+(mtl?'No usable diffuse map or UVs':'Matching MTL missing'))+(issue?' · '+issue:'')
+ row.note.textContent=mtl?'Material file · '+mtl.name:'Place the matching MTL and textures alongside this OBJ.'
+ return mesh
+ }finally{urls.forEach(url=>URL.revokeObjectURL(url))}
+}
 async function cloudOverlay(ctx,row,f,signal){
  const {origin,min,max}=ctx.geo,ext=extOf(f)
  const guard=()=>{signal.throwIfAborted();if(project!==ctx)throw new DOMException('Closed','AbortError')}
@@ -2818,13 +2908,13 @@ async function cloudOverlay(ctx,row,f,signal){
  const blob=f.blob||await f.raw(n=>row.status.textContent='Reading '+Math.floor(n*100/f.size)+'%',signal)
  guard()
  if(ext==='obj'){
- const source=(await blob.text()).replace(/^[ \t]*v\s+([-+.\deE]+)\s+([-+.\deE]+)\s+([-+.\deE]+)/gm,(_,x,y,z)=>'v '+(+x-origin[0])+' '+(+y-origin[1])+' '+(+z-origin[2]))
+ const mesh=await texturedOverlay(ctx,row,f,blob,signal,guard)
  guard()
- const mesh=new OBJLoader().parse(source)
+ const box=new T.Box3().setFromObject(mesh)
  row.group.add(mesh)
- if(!intersects(new T.Box3().setFromObject(mesh)))throw Error('OBJ does not overlap. Check survey coordinates.')
- mesh.traverse(o=>{if(o.isMesh){o.material=new T.MeshBasicMaterial({color:0x95cdd4,side:T.DoubleSide,transparent:true});o.renderOrder=12}})
- row.status.textContent='OBJ geometry · assumes survey coordinates'
+ if(!intersects(box))throw Error('OBJ does not overlap. Check survey coordinates.')
+ row.surface=true;row.floor=box.min.z
+ requestDetail()
  return
  }
  if(ext==='pcd'||ext==='ply'){
@@ -2854,6 +2944,25 @@ async function cloudOverlay(ctx,row,f,signal){
  size.type='range';size.min=1;size.max=10;size.value=3
  size.oninput=()=>{row.group.children.forEach(o=>o.material.size=+size.value);dirty=true}
 }
+function activeSurfaces(){
+ return (project?.rows||[]).filter(r=>r.surface&&r.group.visible&&+r.alpha.value>0).sort((a,b)=>b.order-a.order)
+}
+function surfaceStack(){
+ const rows=activeSurfaces()
+ const flat=project?.flat
+ if(flat&&rows.length&&project.ground==null)project.ground=rows[0].floor
+ for(const [i,row] of rows.entries()){
+ row.group.position.z=flat?-project.ground+Math.max(.01,scale*.0001):0
+ row.group.traverse(o=>{
+ if(o.isMesh){
+ o.renderOrder=18-i/(1+i)*14
+ for(const m of [].concat(o.material))if(row.textures)m.depthWrite=i===0&&+row.alpha.value===100
+ }
+ })
+ row.group.updateWorldMatrix(true,true)
+ }
+ levels();dirty=true
+}
 function makeRow(ctx,f,custom){
  const wrap=el($('layerList'),'div');wrap.className='layerRow'
  const name=el(wrap,'label'),check=el(name,'input');check.type='checkbox'
@@ -2866,12 +2975,13 @@ function makeRow(ctx,f,custom){
  name.title=(f.path||'')+f.name
  const row={file:f,wrap,group,check,alpha,status,sub,note,color:({kmz:0x38faff,kml:0x38faff,csv:0xff4d81})[ext]||0xbeff48}
  ctx.rows.push(row)
- alpha.oninput=()=>fade(group,alpha.value/100)
+ alpha.oninput=()=>{fade(group,alpha.value/100);surfaceStack()}
  row.run=async()=>{
  group.visible=check.checked;dirty=true
+ if(check.checked)row.order=++ctx.sequence
  if(!check.checked&&row.busy)row.transfer?.abort()
  if(check.checked&&!custom&&$('layerList').firstChild!==wrap)$('layerList').prepend(wrap)
- levels()
+ surfaceStack()
  if(!check.checked||row.loaded||row.busy)return
  row.busy=true
  try{
@@ -2883,14 +2993,17 @@ function makeRow(ctx,f,custom){
  row.transfer=new AbortController()
  await cloudOverlay(ctx,row,f,row.transfer.signal)
  }
- else if(/^tiff?$/.test(ext))await raster(ctx,row,f)
+ else if(/^tiff?$/.test(ext)){
+ row.transfer=new AbortController()
+ await raster(ctx,row,f,null,row.transfer.signal)
+ }
  else{
  row.data=await readPaths(ctx,f)
  if(!ctx.staging&&project!==ctx)return
  vectors(ctx,row)
  if(row.data.note)note.textContent=(ext==='dwg'||ext==='dxf'?'Not drawn as original entities · ':'')+row.data.note
  }
- row.loaded=true;fade(group,alpha.value/100);levels()
+ row.loaded=true;fade(group,alpha.value/100);surfaceStack()
   }catch(e){row.transfer?.abort();check.checked=false;group.visible=false;status.textContent=e.name==='AbortError'?'Stopped · tick to retry':'Could not show · '+e.message;dirty=true}
  finally{row.busy=false}
  }
@@ -3014,7 +3127,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  row.elevation=next.elevation
  if(ctx.staging){model.userData.raster=row.group.userData.raster=row.elevation;levels()}
  if(project)project.sampler=null
- row.setScale=next.setScale
+ row.setScale=next.setScale;row.floor=next.floor;surfaceStack()
  }
  row.status.textContent=next.status.textContent.replace('preview','HD')
  label.textContent=row.status.textContent
@@ -3074,6 +3187,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  color.copy(colors[a]).lerp(colors[a+1],t-a).toArray(rgb,k*3)
  if(i&&j&&isFinite(out[k-1])&&isFinite(out[k-w])&&isFinite(out[k-w-1]))index.push(k-w-1,k-1,k,k-w-1,k,k-w)
  }
+ if(!index.length)throw Error('No connected terrain samples in this raster')
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('color',new T.BufferAttribute(rgb,3));geo.setIndex(index)
  const surface=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-1}))
  surface.renderOrder=ctx.staging?0:6;row.group.add(surface)
@@ -3081,11 +3195,12 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  const bar=el(row.note,'div');bar.style.cssText='height:12px;border-radius:5px;background:linear-gradient(to right,'+palette.join(',')+')'
  const labels=el(row.note,'div');labels.style.cssText='display:flex;justify-content:space-between;font:11px monospace'
  const unitLabel=el(row.note,'label','Raster Z units → metres '),units=el(unitLabel,'select')
- const inferred=ctx.staging?(lo>5000&&hi>6000&&hi-lo>100):lo>1000 && lo>max[2]*10 && lo*.01<=max[2]+5 && hi*.01>=min[2]-5
+ const inferred=(ctx.staging||ctx.flat)?(lo>5000&&hi>6000&&hi-lo>100):lo>1000 && lo>max[2]*10 && lo*.01<=max[2]+5 && hi*.01>=min[2]-5
  for(const [name,s] of [['Metres',1],['Centimetres',.01],['Millimetres',.001],['Feet',.3048]])units.add(new Option(name,String(s)))
  units.value=inferred?'0.01':'1'
  function updateScale(){
  const s=Number(units.value)
+ row.surface=true;row.floor=lo*s-origin[2]
  row.elevation={name:outputType(file),ticks:breaks.map(t=>t*s)}
  for(let i=0;i<out.length;i++)if(isFinite(out[i]))pos[3*i+2]=out[i]*s-origin[2]
  geo.attributes.position.needsUpdate=true;geo.computeBoundingSphere();geo.computeBoundingBox()
@@ -3097,12 +3212,12 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  row.setScale=value=>{units.value=value;updateScale();return row.elevation}
  units.onchange=()=>{
  row.elevation=row.setScale(units.value)
- if(!detail)ctx.refresh?.()
+ if(!detail){if(ctx.staging)ctx.refresh?.();else{row.floor=row.elevation.ticks[0]-origin[2];if(ctx.flat&&activeSurfaces()[0]===row)ctx.ground=row.floor;surfaceStack()}}
  };updateScale();row.plan?.()
  if(ctx.staging){el(row.note,'div','Check the vertical units against your original survey before measuring.');return}
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Show above survey')
  b.checked=true;surface.material.depthTest=false;b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}
- el(row.note,'div','Hide the 3D survey or reduce its opacity to see lower elevations.')
+ el(row.note,'div','Adjust opacity to see the image below. Recheck a layer to bring it to the front.')
  }
 }
 function planeGeometry(ctx,pts,z){

@@ -983,7 +983,7 @@ async function drive(folder){
  list.push({id:f.id,mimeType:f.mimeType,path:parent.path,name:f.name,size:Number(f.size),thumbnail:f.thumbnailLink,
  remote:{url:'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media&key='+encodeURIComponent(window.driveBrowserKey),headers:f.resourceKey?{'X-Goog-Drive-Resource-Keys':f.id+'/'+f.resourceKey}:{}},
  raw:async(fn,signal)=>{const blob=await read(fn,signal);remember(f.id,blob);return blob},
- range:async(a,b)=>{const r=await response('bytes='+a+'-'+b);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
+ range:async(a,b,signal=operation?.signal)=>{const r=await response('bytes='+a+'-'+b,signal);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
  stream:async()=>track(await response(),meter),read:async()=>{const m=meter,signal=operation?.signal;const blob=await track(await response(undefined,signal),m).blob();signal?.throwIfAborted();remember(f.id,blob);return blob}})
  }
  pageToken=data.nextPageToken
@@ -1293,6 +1293,7 @@ function busyUI(state){
  const stopped=operation.signal.aborted
  operation=null;$('cancelLoad').hidden=true
  if(stopped){
+ if(!pdfBack)clearGrids()
  dropDraft()
  if(pdfBack)closeDocument()
  else{
@@ -1496,7 +1497,72 @@ function lasProjection(v){
  if(header>=375&&v.byteLength>=375)records(Number(v.getBigUint64(235,true)),v.getUint32(243,true),true,v.byteLength)
  return [...codes].map(c=>'EPSG:'+c).join('\n')
 }
+async function sampledLAS(file){
+ const signal=operation.signal
+ updateMeter(1,'Reading LAS header…')
+ const read=(a,b,s)=>file.range(a,b,s)
+ let v=new DataView(await read(0,65535,signal))
+ if(v.getUint32(0)!==0x4c415346)throw Error('Invalid LAS header')
+ const offset=v.getUint32(96,true),format=v.getUint8(104),stride=v.getUint16(105,true)
+ const count=v.getUint32(107,true)||Number(v.getBigUint64(247,true))
+ if(format>10||stride<20||!count||offset+stride*count>file.size)throw Error('Expected a complete uncompressed LAS file.')
+ if(offset>65536&&offset<=2000000)v=new DataView(await read(0,offset-1,signal))
+ header=lasProjection(v)
+ const min=[187,203,219].map(i=>v.getFloat64(i,true)),max=[179,195,211].map(i=>v.getFloat64(i,true))
+ const geo=originInfo(min,max)
+ const scales=[131,139,147].map(i=>v.getFloat64(i,true)),shift=[155,163,171].map((i,k)=>v.getFloat64(i,true)-geo.origin[k])
+ const rgb=({2:20,3:28,5:28,7:30,8:30,10:30})[format]
+ const group=new T.Group(),geometry=new T.BufferGeometry()
+ const cloud=new T.Points(geometry,new T.PointsMaterial({size:2,sizeAttenuation:false,vertexColors:!!rgb,color:rgb?0xffffff:0x84e6cd}))
+ group.add(cloud)
+ async function sample(detail,s){
+ const batches=detail?48:20,n=Math.min(Math.floor(count/batches),Math.floor((detail?524288:196608)/stride))
+ if(!n)throw Error('No usable LAS points')
+ const existing=geometry.attributes.position?.count||0
+ const xyz=new Float32Array((existing+n*batches)*3),colors=rgb?new Float32Array(xyz.length):null
+ if(existing){xyz.set(geometry.attributes.position.array);if(colors)colors.set(geometry.attributes.color.array)}
+ let next=0,completed=0
+ async function part(){
+ while(next<batches){
+ s.throwIfAborted()
+ const index=next++,start=offset+Math.floor((count-n)*(index+(detail ? .35 : .5))/batches)*stride
+ const data=new DataView(await read(start,start+n*stride-1,s))
+ s.throwIfAborted()
+ for(let i=0;i<n;i++){
+ const j=i*stride,d=(existing+index*n+i)*3
+ for(let k=0;k<3;k++)xyz[d+k]=data.getInt32(j+4*k,true)*scales[k]+shift[k]
+ if(colors){
+ const a=data.getUint16(j+rgb,true),b=data.getUint16(j+rgb+2,true),c=data.getUint16(j+rgb+4,true)
+ const scale=Math.max(a,b,c)>255?65535:255
+ colors[d]=a/scale;colors[d+1]=b/scale;colors[d+2]=c/scale
+ }
+ }
+ completed++
+ if(!detail&&operation?.signal===s)updateMeter(Math.round(94*completed/batches),'Point preview '+completed+' / '+batches)
+ else if(detail)$('quality').textContent='Adding point samples · '+completed+' / '+batches
+ }
+ }
+ await Promise.all(Array.from({length:5},part))
+ s.throwIfAborted()
+ geometry.dispose()
+ geometry.setAttribute('position',new T.BufferAttribute(xyz,3))
+ if(colors)geometry.setAttribute('color',new T.BufferAttribute(colors,3))
+ geometry.computeBoundingBox();geometry.computeBoundingSphere()
+ dirty=true
+ }
+ await sample(false,signal)
+ framed(file,group,geo)
+ const report=()=>geometry.attributes.position.count.toLocaleString()+' sampled points'
+ $('quality').textContent=report()+' · Zoom for more'
+ const controller=new AbortController()
+ grids.add({row:{group,status:$('quality')},controller,async upgrade(){
+ await sample(true,controller.signal)
+ $('quality').textContent=report()
+ if(project)project.sampler=null
+ }})
+}
 async function pointOutput(file){
+ if(extOf(file)==='las'&&file.size>64000000&&(file.range||file.local))return sampledLAS(file)
  const blob=await file.read(),ext=extOf(file)
  updateMeter(95,'Reading points…')
  let geo=new T.BufferGeometry(),point
@@ -1792,6 +1858,8 @@ async function load(initial=false){
  link=null;identity='';sidecar='';manual='';activeFolder=''
  disposeProject();$('jumpLayers').hidden=true
  if(!initial){clearPin();toggleMap(false)}
+ $('label').textContent=folder?projectTitle():'Local preview'
+ $('title').textContent=file.name;$('quality').textContent='Loading…'
  $('go').disabled=$('local').disabled=$('share').disabled=true
  msg.textContent='Opening model and textures…'
  try{
@@ -1824,13 +1892,13 @@ async function load(initial=false){
  updateMeter(100,'Model ready')
  $('share').disabled=!link
  msg.textContent=textureWarning||(link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.')
- }catch(e){$('amount').textContent='Loading stopped';if(!model)$('title').textContent='Unable to open file';msg.textContent=e.message}
+ }catch(e){$('quality').textContent='Loading stopped';$('amount').textContent='Loading stopped';if(!model)$('title').textContent='Unable to open file';msg.textContent=e.message}
  finally{busyUI(false)}
 }
 $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
 $('folder').oninput=()=>{closeDocument();forget();$('pdfList').replaceChildren();$('imageList').replaceChildren();$('chooser').hidden=true;inventory=[];renderFiles();$('outputs').replaceChildren();currentFolder=null}
 $('local').onclick=()=>$('files').click()
-$('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
+$('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,range:(a,b)=>f.slice(a,b+1).arrayBuffer(),read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
 $('share').onclick=async()=>{
  if(link&&project&&!pdfBack){
  const hash=new URLSearchParams(link.split('#')[1])
@@ -2406,7 +2474,10 @@ async function raster(ctx,row,file,reuse=null,signal=ctx.staging?operation?.sign
  try{
  if(ctx.staging)updateMeter(2,'Checking raster previews…')
  tif=await window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,blockSize:524288,cacheSize:96},signal)
- const base=await tif.getImage(),small=await tif.getImage(1)
+ const base=await tif.getImage()
+ check()
+ if(ctx.staging)updateMeter(4,'Reading overview index…')
+ const small=await tif.getImage(1)
  if(small.getWidth()>=base.getWidth()||small.getSamplesPerPixel()!==base.getSamplesPerPixel())throw Error('No overview')
  remote=true
  }catch{check();tif=null}
@@ -2446,9 +2517,11 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  const limit=photo?Math.min(renderer.capabilities.maxTextureSize,detail?4096:1024):(detail?896:320)
  const original=image,largest=Math.max(image.getWidth(),image.getHeight())
  const noData=image.getGDALNoData()
+ if(ctx.staging&&!detail&&$('bar').value<10)updateMeter(8,'Selecting raster resolution…')
  const count=await tif.getImageCount()
  for(let i=1;i<count;i++){
  const overview=await tif.getImage(i)
+ if(ctx.staging&&!detail&&$('bar').value<25)updateMeter(8+Math.floor(i*17/count),'Reading overview '+i+' / '+(count-1))
  check()
  if(overview.getSamplesPerPixel()!==original.getSamplesPerPixel())continue
  const span=Math.max(overview.getWidth(),overview.getHeight())
@@ -2498,7 +2571,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  const end=Math.min(h,y+rows)
  row.status.textContent='Decoding '+Math.floor(y*100/h)+'%'
  check()
- if(ctx.staging&&!detail)updateMeter(Math.max($('bar').value,Math.floor(95*y/h)),'Decoding raster…')
+ if(ctx.staging&&!detail)updateMeter(Math.max($('bar').value,25+Math.floor(70*y/h)),'Decoding raster…')
  const data=await image.readRasters({signal,window:[0,Math.floor(y*H/h),W,Math.floor(end*H/h)],width:w,height:end-y,samples,interleave:true})
  for(let i=0;i<(end-y)*w;i++){
  const k=y*w+i

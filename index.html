@@ -548,7 +548,8 @@ async function drive(folder){
  url.search=new URLSearchParams({...params,key:window.driveBrowserKey})
  const headers=file.resourceKey?{'X-Goog-Drive-Resource-Keys':file.id+'/'+file.resourceKey}:{}
  if(range)headers.Range=range
- const r=await fetch(url,{headers})
+ let r
+ try{r=await fetch(url,{headers})}catch{throw Error('Transfer failed for '+(file.name||'Drive folder')+'. Check your connection or retry.')} 
  if(!r.ok)throw Error('Drive '+r.status+' · Check shared access and download permissions for '+(file.name||'folder'))
  return r
  }
@@ -559,7 +560,38 @@ async function drive(folder){
  const data=await r.json()
  for(const f of data.files){
  if(f.mimeType==='application/vnd.google-apps.folder'){queue.push({...f,path:parent.path+f.name+'/'});continue}
- const response=range=>request(f,{alt:'media'},range)
+ const response=async range=>{
+ const size=Number(f.size)
+ if(range||size<16000000||!size)return request(f,{alt:'media'},range)
+ const block=8388608,pending=[]
+ let offset=0
+ async function piece(a,b){
+ for(let i=0;i<3;i++){
+ try{
+ const r=await request(f,{alt:'media'},'bytes='+a+'-'+b)
+ if(r.status===200&&a===0)return {full:r}
+ if(r.status!==206)throw Error('Range not supported')
+ const bytes=new Uint8Array(await r.arrayBuffer())
+ if(bytes.length!==b-a+1)throw Error('Incomplete range')
+ return {bytes}
+ }catch(e){if(i===2)return {error:Error(f.name+' · '+e.message)};await new Promise(ok=>setTimeout(ok,600*(i+1)))}
+ }
+ }
+ const first=await piece(0,block-1)
+ if(first.full)return first.full
+ if(first.error)throw first.error
+ pending.push(first);offset=block
+ return new Response(new ReadableStream({async pull(controller){
+ while(pending.length<3&&offset<size){
+ const end=Math.min(size,offset+block)
+ pending.push(piece(offset,end-1));offset=end
+ }
+ if(!pending.length){controller.close();return}
+ const result=await pending.shift()
+ if(result.error){controller.error(result.error);return}
+ controller.enqueue(result.bytes)
+ }}),{headers:{'Content-Type':f.mimeType}})
+ }
  const read=async()=> (await response()).blob()
  list.push({id:f.id,path:parent.path,name:f.name,size:Number(f.size),raw:read,
  range:async(a,b)=>{const r=await response('bytes='+a+'-'+b);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},

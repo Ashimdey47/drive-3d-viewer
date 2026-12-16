@@ -191,6 +191,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #pdfList button,#fileRows button{overflow-wrap:anywhere;text-align:left}
 @media(max-width:860px) and (min-height:541px){#studio #workspace:has(#dock:not([hidden])) #docView{right:10px;bottom:calc(39% + 64px)}#studio #workspace:has(#dock.wide:not([hidden])) #docView{bottom:calc(65% + 64px)}}
 @media(max-height:540px){#studio #workspace:has(#dock:not([hidden])) #docView{right:calc(min(370px,90vw) + 12px)}}
+#outputs [data-type="PDF"]::before{content:'▸';font-size:15px}
+#outputs [data-type="PDF"][aria-expanded=true]::before{content:'▾'}
+#studio #dock #outputs [data-type="PDF"][aria-expanded=true]{border-color:#75e1bc;background:#163b35}
+#pdfList:not([hidden]){border-left:2px solid #75e1bc;padding-left:7px;margin-bottom:9px}
+#pdfList button::before{content:'PDF';color:#98eacb;margin-right:9px;font-size:10px;letter-spacing:.5px}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
@@ -215,7 +220,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="dockHead"><b>Project</b><button id="widen" aria-pressed="false">Expand panel</button><button id="hideDock" aria-label="Close project panel">×</button></div>
 <div id="dockBody">
 <details id="sources" open><summary>Open an output</summary><form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">Scan folder</button></form>
-<p id="outputHint">Scan a Drive folder or choose local files to see available outputs.</p><div id="outputs"></div><div id="pdfList"></div><div id="chooser" hidden><label>Selected file<select id="modelPick" aria-label="Selected file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Open file</button></div>
+<p id="outputHint">Scan a Drive folder or choose local files to see available outputs.</p><div id="outputs"></div><div id="pdfList" hidden></div><div id="chooser" hidden><label>Selected file<select id="modelPick" aria-label="Selected file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Open file</button></div>
 
 <button id="local">Preview local files</button>
 <details id="inventory" hidden><summary id="fileCount">Project files</summary><input id="filterFiles" type="search" placeholder="Find a file or folder" aria-label="Find a project file"><div id="fileRows"></div></details>
@@ -587,7 +592,7 @@ $('widen').onclick=()=>{
  $('widen').setAttribute('aria-pressed',String(expanded))
  $('widen').textContent=expanded?'Narrow panel':'Expand panel'
 }
-$('jumpFiles').onclick=()=>reveal('sources')
+$('jumpFiles').onclick=()=>{pdfFolder(false);reveal('sources')}
 $('materials').onclick=()=>reveal('materialGroup')
 document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'Exit full screen':'Full screen'})
 function inspect(){
@@ -1276,18 +1281,20 @@ function renderFiles(){
  const frag=document.createDocumentFragment()
  let count=0
  for(const f of inventory){
+ if(outputType(f)==='PDF')continue
  const path=(f.path||'')+f.name
  if(!path.toLowerCase().includes(term))continue
  const line=document.createElement('div')
- if(outputType(f)==='PDF'){const b=el(line,'button',path);b.onclick=()=>chooseType('PDF',f.id)}else line.textContent=path
+ line.textContent=path
  const size=document.createElement('small')
  size.textContent=f.size>=1e6?(f.size/1e6).toFixed(1)+' MB':Math.ceil((f.size||0)/1000)+' KB'
  line.append(size);frag.append(line);count++
  }
  if(!count)frag.append('No matching files')
  rows.append(frag)
- $('fileCount').textContent='Project files · '+count+(term?' of '+inventory.length:'')
- $('inventory').hidden=!inventory.length
+ const other=inventory.filter(f=>outputType(f)!=='PDF').length
+ $('fileCount').textContent=(other===inventory.length?'Project files':'Other project files')+' · '+count+(term?' of '+other:'')
+ $('inventory').hidden=!other
 }
 $('filterFiles').oninput=renderFiles
 const categories=['PDF','3D model','DSM','DTM','Point cloud','Orthomosaic','KML / KMZ','Shapefile','CAD drawing','GeoJSON','Survey CSV','GeoTIFF']
@@ -1300,7 +1307,19 @@ function outputType(f){
  return ({kml:'KML / KMZ',kmz:'KML / KMZ',shp:'Shapefile',zip:'Shapefile',dwg:'CAD drawing',dxf:'CAD drawing',geojson:'GeoJSON',csv:'Survey CSV'})[e]
 }
 let selectedType='',primary=null
+function pdfFolder(open){
+ const b=$('outputs').querySelector('[data-type="PDF"]')
+ $('pdfList').hidden=!open
+ if(b)b.setAttribute('aria-expanded',String(open))
+ if(open){
+ $('inventory').open=false
+ $('pdfList').scrollTop=0
+ const body=$('dockBody')
+ if(b)body.scrollTop+=b.getBoundingClientRect().top-body.getBoundingClientRect().top-6
+ }
+}
 function chooseType(type,wanted='',initial=false){
+ pdfFolder(false)
  if(busy&&!initial)return
  if(pdfBack&&type!=='PDF')closeDocument()
  selectedType=type
@@ -1309,7 +1328,7 @@ function chooseType(type,wanted='',initial=false){
  pick.replaceChildren(new Option('Choose a file…',''))
  for(const f of list)pick.add(new Option((f.path||'')+f.name+' · '+(f.size/1e6).toFixed(1)+' MB',f.id))
  pick.value=wanted||(list.length===1?list[0].id:'')
- $('chooser').hidden=false
+ $('chooser').hidden=type==='PDF'
  materialOptions(initial?p.get('mtl'):null)
  if(!initial){
  if(!pick.value){msg.textContent='Choose the '+type+' file to open.';pick.focus();pick.scrollIntoView({block:'nearest'})}
@@ -1321,9 +1340,11 @@ function populate(files,initial){
  inventory=files
  $('filterFiles').value='';renderFiles()
  const out=$('outputs');out.replaceChildren()
- $('pdfList').replaceChildren()
- for(const f of files.filter(x=>outputType(x)==='PDF')){
- const b=el($('pdfList'),'button','PDF · '+(f.path||'')+f.name);b.type='button';b.onclick=()=>chooseType('PDF',f.id)
+ $('pdfList').replaceChildren();pdfFolder(false)
+ const docs=files.filter(x=>outputType(x)==='PDF').sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+ for(const f of docs){
+ const duplicate=docs.some(x=>x!==f&&x.name===f.name)
+ const b=el($('pdfList'),'button',(duplicate?(f.path||''):'')+f.name);b.type='button';b.title=(f.path||'')+f.name;b.onclick=()=>chooseType('PDF',f.id)
  }
  const wanted=initial?files.find(f=>f.id===p.get('file')):null
  const found=categories.filter(t=>files.some(f=>outputType(f)===t))
@@ -1331,6 +1352,10 @@ function populate(files,initial){
  const count=files.filter(f=>outputType(f)===type||(type==='3D model'&&extOf(f)==='ply')).length
  if(!count)continue
  const b=el(out,'button',type);b.type='button';b.dataset.type=type;el(b,'span',String(count));b.setAttribute('aria-label',type);b.onclick=()=>chooseType(type)
+ if(type==='PDF'){
+ b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls','pdfList')
+ b.onclick=()=>pdfFolder($('pdfList').hidden)
+ }
  }
  if(!found.length)throw Error('No supported outputs found. Use PDF, OBJ, GeoTIFF, LAS, PLY, XYZ, PCD, KML, SHP or CAD files.')
  $('outputHint').textContent='Choose an output. Only your selection and its supporting files will load.'

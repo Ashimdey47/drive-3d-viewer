@@ -1428,7 +1428,20 @@ async function raster(ctx,row,file){
  row.status.textContent=lo.toFixed(2)+' – '+hi.toFixed(2)+' · '+w+' × '+h+' surface'
  const bar=el(row.note,'div');bar.style.cssText='height:12px;border-radius:5px;background:linear-gradient(to right,'+palette.join(',')+')'
  const labels=el(row.note,'div');labels.style.cssText='display:flex;justify-content:space-between;font:11px monospace'
- breaks.forEach((n,i)=>{if(i%2===0)el(labels,'span',n.toFixed(1))})
+ const unitLabel=el(row.note,'label','Raster Z units → metres '),units=el(unitLabel,'select')
+ const inferred=lo>1000 && lo>max[2]*10 && lo*.01<=max[2]+5 && hi*.01>=min[2]-5
+ for(const [name,s] of [['Metres',1],['Centimetres',.01],['Millimetres',.001],['Feet',.3048]])units.add(new Option(name,String(s)))
+ units.value=inferred?'0.01':'1'
+ function updateScale(){
+ const s=Number(units.value)
+ for(let i=0;i<out.length;i++)if(isFinite(out[i]))pos[3*i+2]=out[i]*s-origin[2]
+ geo.attributes.position.needsUpdate=true;geo.computeBoundingSphere();geo.computeBoundingBox()
+ labels.replaceChildren()
+ breaks.forEach((n,i)=>{if(i%2===0)el(labels,'span',(n*s).toFixed(1))})
+ row.status.textContent=(lo*s).toFixed(2)+' – '+(hi*s).toFixed(2)+' m · '+w+' × '+h+' surface'+(inferred&&s===.01?' · cm inferred, verify':'')
+ dirty=true
+ }
+ units.onchange=updateScale;updateScale()
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Show above survey')
  b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}
  el(row.note,'div','Hide the 3D survey or reduce its opacity to see lower elevations.')

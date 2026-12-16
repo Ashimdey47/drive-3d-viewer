@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 1.1</title>
+<title>Orbit • 3D model viewer · 1.2</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -330,13 +330,14 @@ function draw(){
  const e=document.createElementNS(ns,tag)
  for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v)
  if(value)e.textContent=value
- svg.append(e)
+ svg.append(e);return e
  }
  const screen=points.map(p=>p.clone().project(camera)).map(p=>[(1+p.x)*canvas.clientWidth/2,(1-p.y)*canvas.clientHeight/2])
  mark(mode==='area'?'polygon':'polyline',{points:screen.map(p=>p.join(',')).join(' '),fill:mode==='area'?'#ffcf4430':'none',stroke:'#ffcf44','stroke-width':3})
  screen.forEach(([x,y],i)=>{
  mark('circle',{cx:x,cy:y,r:5,fill:'#ffd05d',stroke:'#14262c','stroke-width':2})
- mark('text',{x:x+9,y:y-8,fill:'white',stroke:'#13282d','stroke-width':3,'paint-order':'stroke'},String(i+1))
+ const caption=mark('text',{'text-anchor':'middle',fill:'white',stroke:'#13282d','stroke-width':3,'paint-order':'stroke'},String(i+1))
+ uprightLabel(caption,x,y,points[i].clone().project(camera),new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),1)
  })
  const [a,b,c]=points,u=unit.value,axis=$('axis').value,fmt=x=>x.toLocaleString('en-US',{maximumFractionDigits:3})
  const factor=({m:1,ft:.3048,mm:.001,cm:.01})[u],dist=x=>factor?fmt(x*factor)+' m / '+fmt(x*factor/.3048)+' ft':fmt(x)+' units',square=x=>factor?fmt(x*factor**2)+' m² / '+fmt(x*(factor/.3048)**2)+' ft²':fmt(x)+' units²'
@@ -526,7 +527,16 @@ function updateMapGuide(){
  $('distanceLine').style.width=(dist/perPixel)+'px'
  $('distanceLabel').textContent='≈ '+Number(dist.toPrecision(4))+' '+(u==='u'?'units':u)
 }
-function elevationMaterial(){
+const circleMask='vec2 pointUV=gl_PointCoord*2.0-1.0; if(dot(pointUV,pointUV)>1.0)discard;'
+function roundMaterial(m){
+ m.onBeforeCompile=shader=>{
+ shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n'+circleMask)
+ }
+ m.needsUpdate=true
+ return m
+}
+function roundPoints(options){return roundMaterial(new T.PointsMaterial(options))}
+function elevationMaterial(isPoint=false){
  const matrix=new T.Matrix4()
  let lo=bounds.min.y,hi=bounds.max.y
  if(ref){
@@ -536,8 +546,8 @@ function elevationMaterial(){
  }
  return new T.ShaderMaterial({
  uniforms:{source:{value:matrix},cuts:{value:breaks().map(v=>ref?v-ref.origin[2]:(v-baseY)/scale)},colors:{value:palette.map(hex=>new T.Color(hex).convertLinearToSRGB())}},
- vertexShader:'uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_PointSize=2.5;gl_Position=projectionMatrix*viewMatrix*p;}',
- fragmentShader:'varying float level;uniform float cuts[9];uniform vec3 colors[9];void main(){vec3 c=colors[0];for(int i=0;i<8;i++){float f=clamp((level-cuts[i])/max(0.0000001,cuts[i+1]-cuts[i]),0.,1.);c=mix(c,colors[i+1],f);}gl_FragColor=vec4(c,1.);}'
+ vertexShader:'uniform mat4 source;varying float level;void main(){vec4 p=modelMatrix*vec4(position,1.);level=(source*p).'+(ref?'z':'y')+';gl_PointSize=4.0;gl_Position=projectionMatrix*viewMatrix*p;}',
+ fragmentShader:'varying float level;uniform float cuts[9];uniform vec3 colors[9];void main(){'+(isPoint?circleMask:'')+'vec3 c=colors[0];for(int i=0;i<8;i++){float f=clamp((level-cuts[i])/max(0.0000001,cuts[i+1]-cuts[i]),0.,1.);c=mix(c,colors[i+1],f);}gl_FragColor=vec4(c,1.);}'
  })
 }
 let baseY=0
@@ -604,7 +614,7 @@ function paint(){
  if(cache.has(m))return cache.get(m)
  let s
  if(type==='height'){
- s=elevationMaterial()
+ s=elevationMaterial(m.isPointsMaterial)
  }else if(type==='normal')s=new T.MeshNormalMaterial()
  else if(type==='wire')s=new T.MeshBasicMaterial({color:0x80e8cd,wireframe:true})
  else if(type==='clay')s=new T.MeshStandardMaterial({color:0xb4c0c1})
@@ -1149,7 +1159,7 @@ function preview(pos,n){
  if(!draft){
  if(model)model.visible=false
  resetMeasure();fit()
- draft=new T.Points(geo,new T.PointsMaterial({size:2,sizeAttenuation:false,color:0x98eed2}))
+ draft=new T.Points(geo,roundPoints({size:4,sizeAttenuation:false,color:0x98eed2}))
  scene.add(draft);$('label').textContent='POINT PREVIEW';$('title').textContent='Full surface loading…'
  }else{draft.geometry.dispose();draft.geometry=geo}
  dirty=true
@@ -1279,7 +1289,7 @@ async function other(file,files,kind){
  const Mod=ext==='ply'?await import('addons/loaders/PLYLoader.js'):await import('addons/loaders/STLLoader.js')
  const geo=new Mod[ext.toUpperCase()+'Loader']().parse(data)
  const vertexColors=!!geo.attributes.color
- if(ext==='ply'&&!geo.index)item=new T.Points(geo,new T.PointsMaterial({size:2,sizeAttenuation:false,vertexColors}))
+ if(ext==='ply'&&!geo.index)item=new T.Points(geo,roundPoints({size:4,sizeAttenuation:false,vertexColors}))
  else{if(!geo.attributes.normal)geo.computeVertexNormals();item=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors,side:T.DoubleSide}))}
  }
  manager.itemEnd('main');await ready
@@ -1601,7 +1611,7 @@ async function sampledLAS(file){
  const scales=[131,139,147].map(i=>v.getFloat64(i,true)),shift=[155,163,171].map((i,k)=>v.getFloat64(i,true)-geo.origin[k])
  const rgb=({2:20,3:28,5:28,7:30,8:30,10:30})[format]
  const group=new T.Group(),geometry=new T.BufferGeometry()
- const cloud=new T.Points(geometry,new T.PointsMaterial({size:2,sizeAttenuation:false,vertexColors:!!rgb,color:rgb?0xffffff:0x84e6cd}))
+ const cloud=new T.Points(geometry,roundPoints({size:4,sizeAttenuation:false,vertexColors:!!rgb,color:rgb?0xffffff:0x84e6cd}))
  group.add(cloud)
  const dx=max[0]-min[0],dy=max[1]-min[1]
  if(!(dx>0&&dy>0&&Number.isFinite(dx+dy+max[2]-min[2])))throw Error('Invalid LAS survey bounds')
@@ -1845,8 +1855,8 @@ async function pointOutput(file){
  const geoRef=originInfo(abs(box.min),abs(box.max))
  geo.translate(-center.x,-center.y,-center.z)
  const group=new T.Group()
- if(!point)point=new T.Points(geo,new T.PointsMaterial({vertexColors:!!geo.attributes.color,color:geo.attributes.color?0xffffff:0x84e6cd}))
- point.material.size=2;point.material.sizeAttenuation=false;group.add(point)
+ if(!point)point=new T.Points(geo,roundPoints({vertexColors:!!geo.attributes.color,color:geo.attributes.color?0xffffff:0x84e6cd}))
+ roundMaterial(point.material);point.material.size=4;point.material.sizeAttenuation=false;group.add(point)
  framed(file,group,geoRef)
  $('quality').textContent=geo.attributes.position.count.toLocaleString()+' points · preview'
 }
@@ -2438,13 +2448,14 @@ function cadConvert(db,dxf){
  for(const e of list){
  const kind=e.type,layer=e.layer||'0'
  const meta=getLayer(layer);meta.total++;meta.types[kind]=(meta.types[kind]||0)+1
- if(/^(M?TEXT|ATTRIB)$/.test(kind)&&/contour|isolines?|(^|[^a-z])cont([ _-]|$)/i.test(layer)){
+ if(/^(M?TEXT|ATTRIB|ATTDEF)$/.test(kind)){
+ const contour=/contour|isolines?|(^|[^a-z])cont([ _-]|$)/i.test(layer)
  const pos=e.startPoint||e.position||e.insertionPoint
- const value=String(e.text??'').trim()
+ const value=String(e.text??e.value??e.defaultValue??'').replace(/\\P/g,' ').replace(/\\[ACFHQTWacfhqtw][^;]*;/g,'').replace(/[{}]/g,'').trim()
  const parsed=value.match(/^([-+]?\d+(?:\.\d+)?)\s*(?:m|ft|')?$/i)
- if(pos&&parsed&&Number.isFinite(pos.x)&&Number.isFinite(pos.y)){
- labels.push({layer,text:value,p:p(pos,e.elevation||Number(parsed[1])),rgb:e.color??aci[e.colorIndex]??meta.rgb})
- if(!labels.at(-1).p[2])labels.at(-1).p[2]=Number(parsed[1])
+ if(pos&&value&&Number.isFinite(pos.x)&&Number.isFinite(pos.y)){
+ labels.push({layer,contour,text:value,p:p(pos,e.elevation||0),rgb:e.color??aci[e.colorIndex]??meta.rgb})
+ if(contour&&parsed&&!labels.at(-1).p[2])labels.at(-1).p[2]=Number(parsed[1])
  meta.shown++;continue
  }
  }
@@ -2591,6 +2602,16 @@ async function decodePaths(ctx,f){
 function clearGroup(group){
  group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.clear()
 }
+// Project the survey Z axis at each anchor. Keep a readable fallback in plan view.
+function uprightLabel(t,x,y,v,matrix,axis){
+ const e=matrix.elements,k=axis*4
+ const dx=(e[k]-v.x*e[k+3])*canvas.clientWidth,dy=-(e[k+1]-v.y*e[k+3])*canvas.clientHeight
+ const len=Math.hypot(dx,dy),ratio=len/Math.max(1e-10,Math.hypot(e[k],e[k+1],e[k+3])*canvas.clientHeight)
+ const plan=ratio<.15||dy>=0
+ const angle=plan?0:Math.atan2(dx,-dy)*180/Math.PI
+ const rise=plan?1:Math.min(1,Math.max(.72,ratio))
+ t.setAttribute('transform','translate('+x+' '+y+') rotate('+angle+') translate(0 -9) scale(1 '+rise+')')
+}
 function drawContourLabels(svg){
  if(!project)return
  const width=canvas.clientWidth,height=canvas.clientHeight
@@ -2603,7 +2624,7 @@ function drawContourLabels(svg){
  group.setAttribute('style','font:bold 12px system-ui;text-anchor:middle;paint-order:stroke;stroke:#10212d;stroke-width:3;stroke-linejoin:round')
  svg.append(group)
  for(const l of r.labelPoints){
- if(!l.node.userData.showLabels)continue
+ if(!l.node?.userData[l.contour?"showLabels":"showDetails"])continue
  v.fromArray(l.xyz).applyMatrix4(matrix)
  if(Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1)continue
  const x=Math.round((v.x+1)*width/2),y=Math.round((1-v.y)*height/2)
@@ -2611,7 +2632,7 @@ function drawContourLabels(svg){
  if(used.has(a+','+b))continue
  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)used.add(i+','+j)
  const t=document.createElementNS(svg.namespaceURI,'text')
- t.setAttribute('x',x);t.setAttribute('y',y);t.setAttribute('fill','#'+((r.overrides.get(l.layer)??l.rgb)&0xffffff).toString(16).padStart(6,'0'))
+ uprightLabel(t,x,y,v,matrix,2);t.setAttribute('fill','#'+((r.overrides.get(l.layer)??l.rgb)&0xffffff).toString(16).padStart(6,'0'))
  t.textContent=l.text;group.append(t)
  }
  }
@@ -2651,7 +2672,7 @@ function vectors(ctx,row){
  if(!any)throw Error('Outside the survey · check projection or local drawing origin')
  const hex=n=>'#'+n.toString(16).padStart(6,'0')
  const controls=new Map(),labelNodes=new Map()
- const labelNames=new Set((row.data.labels||[]).map(l=>l.layer))
+ const labelNames=new Set((row.data.labels||[]).filter(l=>l.contour).map(l=>l.layer))
  row.states??=new Map()
  function enableDrawing(){
  if(!row.check.checked){row.check.checked=true;row.group.visible=true}
@@ -2678,7 +2699,7 @@ function vectors(ctx,row){
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.Float32BufferAttribute(coords,3))
  const options={color:colour,toneMapped:false,transparent:true,depthTest:!cad&&!drape,depthWrite:false}
- const item=point?new T.Points(geo,new T.PointsMaterial({...options,size:7,sizeAttenuation:false})):new T.LineSegments(geo,new T.LineBasicMaterial(options))
+ const item=point?new T.Points(geo,roundPoints({...options,size:10,sizeAttenuation:false})):new T.LineSegments(geo,new T.LineBasicMaterial(options))
  item.renderOrder=cad?(/contour|isoline/i.test(name)?110:point?102:100):(point?32:30);item.userData.source=colour;node.add(item)
  }
  }
@@ -2750,13 +2771,13 @@ function vectors(ctx,row){
  for(const {box,node,state,keys} of all){
  const n=keys.filter(k=>state[k]).length
  box.checked=n===keys.length;box.indeterminate=n>0&&!box.checked
- node.visible=keys.some(k=>k!=='labels'&&state[k]);node.userData.showLabels=state.labels
+ node.visible=keys.some(k=>k!=='labels'&&state[k]);node.userData.showLabels=state.labels;node.userData.showDetails=state.other
  }
  for(const [key,b] of switches){
  const relevant=all.filter(c=>c.keys.includes(key)),n=relevant.filter(c=>c.state[key]).length
  b.checked=n===relevant.length;b.indeterminate=n>0&&!b.checked
  }
- row.labelsOn=all.some(c=>c.state.labels);dirty=true
+ row.labelsOn=all.some(c=>c.state.labels||c.state.other);dirty=true
  }
  sync(false)
  }
@@ -2863,7 +2884,7 @@ async function cloudOverlay(ctx,row,f,signal){
  if(rgb)geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
  geo.computeBoundingBox()
  if(!intersects(geo.boundingBox)){geo.dispose();return}
- const mat=new T.PointsMaterial({size:3,sizeAttenuation:false,transparent:true,depthTest:false,depthWrite:false,vertexColors:!!rgb,color:rgb?0xffffff:0x40eaff})
+ const mat=roundPoints({size:4,sizeAttenuation:false,transparent:true,depthTest:false,depthWrite:false,vertexColors:!!rgb,color:rgb?0xffffff:0x40eaff})
  const cloud=new T.Points(geo,mat)
  cloud.renderOrder=20;row.group.add(cloud);total+=xyz.length/3
  fade(cloud,row.alpha.value/100)
@@ -2944,7 +2965,7 @@ async function cloudOverlay(ctx,row,f,signal){
  if(!total)throw Error('No sampled points overlap. Check projection and survey extent.')
  row.status.textContent=total.toLocaleString()+' points · preview'
  const label=el(row.note,'label','Point size '),size=el(label,'input')
- size.type='range';size.min=1;size.max=10;size.value=3
+ size.type='range';size.min=1;size.max=10;size.value=4
  size.oninput=()=>{row.group.children.forEach(o=>o.material.size=+size.value);dirty=true}
 }
 function activeSurfaces(){

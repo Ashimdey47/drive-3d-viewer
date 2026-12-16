@@ -666,8 +666,8 @@ function detect(text){
  return [...codes]
 }
 async function readCompanion(files,obj){
- const stem=base(obj.name).replace(/\.obj$/,'')
- const matches=files.filter(f=>/\.(prj|wkt)$/i.test(f.name)&&base(f.name).replace(/(?:\.obj)?\.(prj|wkt)$/,'')===stem)
+ const stem=base(obj.name).replace(/\.[^.]+$/,'')
+ const matches=files.filter(f=>f.path===obj.path&&/\.(prj|wkt)$/i.test(f.name)&&[stem,base(obj.name)].includes(base(f.name).replace(/\.(prj|wkt)$/,'')))
  if(matches.length!==1||matches[0].size>262144)return
  try{sidecar=await (await matches[0].read()).text();meter.loaded=Math.max(0,meter.loaded-(matches[0].size||0))}catch{}
 }
@@ -691,7 +691,7 @@ function readGIS(obj){
  const fallback=hint&&(!p.has('at')||p.get('at')===anchor)?hint:''
  hint=''
  crs=conflict?'':unique[0]||fallback||remembered()||projectHint
- source=conflict?'Conflicting CRS tags':inside.length?'OBJ metadata':outside.length?'Projection file':fallback?'Shared model setting':crs?(remembered()?'Saved model setting':'Project GeoTIFF'):''
+ source=conflict?'Conflicting CRS tags':inside.length?(primary?outputType(primary)+' metadata':'File metadata'):outside.length?'Projection file':fallback?'Shared model setting':crs?(remembered()?'Saved model setting':'Project GeoTIFF'):''
  $('crsSource').textContent=source||(sidecar?'Unrecognised projection file':'No projection tag found')
  fillProjection(crs)
  $('center').textContent=xyz(ref.center)
@@ -744,7 +744,7 @@ function projectSite(auto=false){
  try{
  const [lon,lat]=window.proj4(def,'EPSG:4326',[x,y])
  if(!isFinite(lat)||!isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error()
- manual=auto&&['OBJ metadata','Projection file','Project GeoTIFF'].includes(source)?'':String(code)
+ manual=auto&&(/metadata$/.test(source)||['Projection file','Project GeoTIFF'].includes(source))?'':String(code)
  crs=String(code);fillProjection(crs);dirty=true
  if(manual)saveProjection(manual)
  if(!auto)$('crsSource').textContent='Selected for this model'
@@ -805,10 +805,19 @@ function toggleMap(on){
  if(on&&!pin)$('coords').focus()
 }
 async function ensureProjection(ctx){
- if(!ctx||ctx.code||!ref)return
- const tif=ctx.files.filter(f=>/\.tiff?$/i.test(f.name)).sort((a,b)=>a.size-b.size)[0]
- if(!tif)return
- const guessed=await tifCode(tif)
+ if(!ctx||ctx.code||!ref||source==='Conflicting CRS tags'||ctx.inspected)return
+ ctx.inspected=true
+ const tifs=ctx.files.filter(f=>f!==primary&&/\.tiff?$/i.test(f.name))
+ if(!tifs.length||tifs.length>12)return
+ const results=[]
+ for(const f of tifs){
+ if(project!==ctx)return
+ const code=await tifCode(f)
+ if(code)results.push(code)
+ }
+ const codes=[...new Set(results)]
+ if(codes.length>1){$('geoNote').textContent='Project grids use different zones. Confirm the projection for this file.';return}
+ const guessed=codes[0]
  if(guessed&&project===ctx&&!ctx.code){
  ctx.code=crs=guessed;dirty=true;fillProjection(guessed);$('crsSource').textContent='Project GeoTIFF · confirm the drawing uses this CRS'
  $('layerInfo').textContent='EPSG '+guessed+' from project GeoTIFF · verify layer alignment'
@@ -1145,6 +1154,7 @@ async function other(file,files,kind){
  if(failed)throw Error('A linked asset could not be decoded.')
  const root=new T.Group();root.add(item)
  if(item.isPoints){
+ header=new TextDecoder().decode(data.slice(0,32768)).split(/end_header/i)[0]
  item.geometry.computeBoundingBox()
  const box=item.geometry.boundingBox,geo=originInfo(box.min.toArray(),box.max.toArray())
  item.geometry.translate(...geo.origin.map(v=>-v))
@@ -1339,10 +1349,45 @@ function framed(file,group,geo,placeholder=false){
  }
  show(root,file.name,outputType(file))
 }
+function lasProjection(v){
+ const codes=new Set(),decoder=new TextDecoder()
+ const text=(start,size)=>decoder.decode(new Uint8Array(v.buffer,v.byteOffset+start,size)).replace(/\0.*$/s,'').trim()
+ function records(start,count,extended,end){
+ const size=extended?60:54
+ for(let i=0;i<count&&start>=227&&start+size<=end;i++){
+ const n=extended?Number(v.getBigUint64(start+20,true)):v.getUint16(start+20,true)
+ const id=v.getUint16(start+18,true),p=start+size
+ if(p+n>end||!Number.isSafeInteger(n))break
+ if(text(start+2,16)==='LASF_Projection'&&n<2000000){
+ if(id===2112||id===34737){
+ for(const c of detect(text(p,n)))codes.add(c)
+ }
+ if(id===34735&&n>=8){
+ let projected=0,geographic=0
+ const num=v.getUint16(p+6,true)
+ for(let j=0;j<num&&16+j*8<=n;j++){
+ const k=p+8+j*8,key=v.getUint16(k,true)
+ if(v.getUint16(k+2,true)!==0)continue
+ if(key===3072)projected=v.getUint16(k+6,true)
+ if(key===2048)geographic=v.getUint16(k+6,true)
+ }
+ const code=projected||geographic
+ if(code&&code!==32767)codes.add(String(code))
+ }
+ }
+ start=p+n
+ }
+ }
+ const header=v.getUint16(94,true)
+ records(header,v.getUint32(100,true),false,Math.min(v.byteLength,v.getUint32(96,true)))
+ if(header>=375&&v.byteLength>=375)records(Number(v.getBigUint64(235,true)),v.getUint32(243,true),true,v.byteLength)
+ return [...codes].map(c=>'EPSG:'+c).join('\n')
+}
 async function pointOutput(file){
  const blob=await file.read(),ext=extOf(file)
  updateMeter(95,'Reading points…')
  let geo=new T.BufferGeometry(),point
+ if(ext!=='las')header=(await blob.slice(0,32768).text()).split(/\r?\n/).filter(line=>/^\s*(#|COMMENT)/i.test(line)).join('\n')
  if(ext==='pcd'){
  const {PCDLoader}=await import('addons/loaders/PCDLoader.js')
  point=new PCDLoader().parse(await blob.arrayBuffer())
@@ -1363,6 +1408,7 @@ async function pointOutput(file){
  if(ext==='las'){
  const v=new DataView(await blob.arrayBuffer())
  if(v.byteLength<227||v.getUint32(0)!==0x4c415346)throw Error('Invalid LAS header')
+ header=lasProjection(v)
  const offset=v.getUint32(96,true),format=v.getUint8(104),stride=v.getUint16(105,true)
  if(format>10||stride<20)throw Error('Use uncompressed LAS, PLY or XYZ.')
  const total=v.getUint32(107,true)||(v.byteLength>=375?Number(v.getBigUint64(247,true)):0)
@@ -1499,6 +1545,7 @@ async function load(initial=false){
  primary=file;primary.restore=initial;projectHint='';$('primaryInfo').replaceChildren()
  $('zMode').value='drape'
  const standalone=!isModel(file)
+ if(['Point cloud','DSM','DTM','GeoTIFF','Orthomosaic'].includes(outputType(file)))await readCompanion(inventory,file)
  if(!standalone)await build(files)
  else{
  msg.textContent='Opening '+file.name+'…'
@@ -1511,6 +1558,7 @@ async function load(initial=false){
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
  if(project&&standalone)reveal('layers')
  $('quality').title=file.name
+ if(project&&!project.code&&['Point cloud','DSM','DTM','GeoTIFF'].includes(outputType(file)))await ensureProjection(project)
  if(initial&&p.has('sat')){await ensureProjection(project);toggleMap(true)}
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id,...(material?{mtl:material}:{})}):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)
@@ -1554,6 +1602,7 @@ function definition(code){
  throw Error('Select a supported source EPSG code in Satellite')
 }
 async function tifCode(file){
+ if(file?.local){try{await library('geotiff@2.1.3/dist-browser/geotiff.js');const t=await window.GeoTIFF.fromBlob(await file.read());const code=(await t.getImage()).getGeoKeys()?.ProjectedCSTypeGeoKey;return code&&code!==32767?String(code):''}catch{return ''}}
  if(!file?.range)return ''
  try{
  const b=new DataView(await file.range(0,7)),little=b.getUint16(0)===0x4949
@@ -1565,7 +1614,7 @@ async function tifCode(file){
  if(tag!==34735||pos<0||pos+8>d.byteLength)continue
  for(let j=0;j<d.getUint16(pos+6,little);j++){
  const q=pos+8+j*8
- if(d.getUint16(q,little)===3072){const code=d.getUint16(q+6,little);if(code!==32767)return String(code)}
+ if(d.getUint16(q,little)===3072){const code=d.getUint16(q+6,little);if(code&&code!==32767)return String(code)}
  }
  }
  return detect(new TextDecoder().decode(d))[0]||''
@@ -2064,14 +2113,18 @@ async function raster(ctx,row,file){
  const tif=await window.GeoTIFF.fromBlob(blob)
  let image=await tif.getImage()
  const [left,bottom,right,top]=image.getBoundingBox(),keys=image.getGeoKeys()||{}
- const code=keys.ProjectedCSTypeGeoKey||keys.GeographicTypeGeoKey
+ const projected=keys.ProjectedCSTypeGeoKey
+ const citation=detect([keys.PCSCitationGeoKey,keys.GTCitationGeoKey].filter(Boolean).join('\n'))
+ const found=projected&&+projected!==32767?projected:citation.length===1?citation[0]:!projected&&keys.GTModelTypeGeoKey!==1?keys.GeographicTypeGeoKey:0
+ const code=found&&+found!==32767?found:0
  if(ctx.staging){
- ctx.code=String(code||ctx.code||'')
+ ctx.code=String(code||detect(sidecar)[0]||ctx.code||'')
  if(Number(code)===4326)ctx.code=String(((top+bottom)<0?32700:32600)+Math.min(60,Math.floor(((left+right)/2+180)/6)+1))
  }
  let transform
  if(code&&String(code)!==ctx.code)transform=window.proj4(definition(code),definition(ctx.code))
  if(ctx.staging){
+ if(code){header='EPSG:'+ctx.code;if(+code===4326)sidecar=''}
  const a=transform?transform.forward([left,bottom]):[left,bottom],b=transform?transform.forward([right,top]):[right,top]
  ctx.geo=originInfo([...a,0],[...b,0])
  }

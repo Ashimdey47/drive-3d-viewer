@@ -177,7 +177,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </details>
 <div id="sat" hidden>
 <div class="bar"><b>Google Satellite</b><button id="closeMap" aria-label="Close satellite map">×</button></div>
-<div hidden id="gis"><b>OBJ centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
+<div hidden id="gis"><b>Output centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
 <p id="mapInfo">Right-click the site in Google Maps to copy its latitude and longitude.</p>
 <iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <div class="bar"><a id="openMap" hidden target="_blank" rel="noopener noreferrer">Open Google Maps ↗</a><button id="clearPin">Clear location</button></div>
@@ -522,6 +522,7 @@ function fit(){
  homeDistance=camera.position.distanceTo(orbit.target);orbit.update();clearTimeout(detailTimer)
 }
 function show(obj,name,kind){
+ camera.far=100
  const box=obj.userData.frame||new T.Box3().setFromObject(obj), radius=box.getBoundingSphere(new T.Sphere()).radius
  if(!Number.isFinite(radius)||radius<=0)throw Error('The model has no usable geometry.')
  if(model){
@@ -607,7 +608,7 @@ function readGIS(obj){
  $('epsg').value=crs
  $('center').textContent=xyz(ref.center)
  $('extents').textContent='Min '+xyz(ref.min)+' | Max '+xyz(ref.max)
- $('metadata').textContent=header.split('\n').filter(x=>/geo|offset|epsg|origin|UTM|CRS|projection|datum|coordinate|WGS|survey|shift/i.test(x)).slice(0,8).join('\n')||'No coordinate system or offset tags detected in OBJ comments.'
+ $('metadata').textContent=header.split('\n').filter(x=>/geo|offset|epsg|origin|UTM|CRS|projection|datum|coordinate|WGS|survey|shift/i.test(x)).slice(0,8).join('\n')||'No embedded coordinate system or offset tags detected.'
  $('geoNote').textContent=crs?'Detected EPSG '+crs:'No CRS detected. Enter the source EPSG code to locate the model.'
  if(conflict)$('geoNote').textContent='Conflicting CRS tags. Confirm the source EPSG code.'
  if(crs&&!pin)projectSite(true)
@@ -1148,7 +1149,7 @@ function chooseType(type,wanted='',initial=false){
  $('chooser').hidden=false
  materialOptions(initial?p.get('mtl'):null)
  if(!initial){
- if(!pick.value){msg.textContent='Choose the '+type+' file to open.';pick.focus()}
+ if(!pick.value){msg.textContent='Choose the '+type+' file to open.';pick.focus();pick.scrollIntoView({block:'nearest'})}
  else if(!openModel.disabled)load(false)
  else msg.textContent='Select a material to continue.'
  }
@@ -1306,11 +1307,28 @@ async function independent(file){
  if(min[0]===max[0]&&min[1]===max[1]){min[0]-=5;max[0]+=5;min[1]-=5;max[1]+=5}
  projectHint=ctx.code
  if(data.layers&&data.paths.length>80){
- const points=data.paths.map(x=>x[1][0]).filter(v=>Number.isFinite(v[0]+v[1]))
- const limits=[0,1,2].map(k=>points.map(v=>v[k]||0).sort((a,b)=>a-b))
- const lower=limits.map(a=>a[Math.floor(a.length*.025)]),upper=limits.map(a=>a[Math.floor(a.length*.975)])
+ const points=[]
+ for(const [,vs] of data.paths)for(let j=0;j<vs.length;j+=Math.ceil(vs.length/15)){const v=vs[j];if(Number.isFinite(v[0]+v[1]))points.push(v)}
+ let cluster=points
+ for(let pass=0;pass<10&&cluster.length>30;pass++){
+ let gap=0,cut=0,axis=0
+ for(const k of [0,1]){
+ const sorted=cluster.map(p=>p[k]).sort((a,b)=>a-b)
+ const width=sorted.at(-1)-sorted[0]
+ if(width<10)continue
+ for(let i=1;i<sorted.length;i++){
+ const delta=sorted[i]-sorted[i-1]
+ if(delta/width>gap){gap=delta/width;cut=sorted[i]-delta/2;axis=k}
+ }
+ }
+ if(gap<.18)break
+ const a=cluster.filter(p=>p[axis]<cut),b=cluster.filter(p=>p[axis]>=cut)
+ cluster=a.length>=b.length?a:b
+ }
+ const limits=[0,1,2].map(k=>cluster.map(v=>v[k]||0).sort((a,b)=>a-b))
+ const lower=limits.map(a=>a[Math.floor(a.length*.01)]),upper=limits.map(a=>a[Math.floor(a.length*.99)])
  const span=Math.max(upper[0]-lower[0],upper[1]-lower[1],1)
- if(Math.max(...max.map((v,k)=>v-min[k]))>span*5){
+ if(Math.max(...max.map((v,k)=>v-min[k]))>span*3){
  data.extents=originInfo(min,max)
  const local=data.paths.filter(([,v])=>v.length&&[0,1,2].every(k=>(v[0][k]||0)>=lower[k]-span*.5&&(v[0][k]||0)<=upper[k]+span*.5))
  const box=new T.Box3()
@@ -1358,6 +1376,7 @@ async function load(initial=false){
  if(standalone&&project){$('layers').open=true;$('topView').click()}
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
  if(project&&standalone)reveal('layers')
+ $('quality').title=file.name
  if(initial&&p.has('sat')){await ensureProjection(project);toggleMap(true)}
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id,...(material?{mtl:material}:{})}):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)

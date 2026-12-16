@@ -518,6 +518,7 @@ function fit(){
  viewport()
  orbit.target.set(0,0,0)
  camera.position.set(1,.65,2).normalize().multiplyScalar(1.12/Math.sin(Math.atan(Math.tan(Math.PI/9)*Math.min(1,(stage.clientWidth-(innerWidth>860?$('dock').offsetWidth:0))/Math.max(1,stage.clientHeight)))))
+ if(innerWidth<=860&&innerHeight>540&&$('dock').offsetHeight)camera.position.multiplyScalar(1.9)
  homeDistance=camera.position.distanceTo(orbit.target);orbit.update();clearTimeout(detailTimer)
 }
 function show(obj,name,kind){
@@ -683,7 +684,18 @@ function toggleMap(on){
  if(on&&pin&&$('map').dataset.pending){$('map').src=$('map').dataset.pending;delete $('map').dataset.pending}
  if(on&&!pin)$('coords').focus()
 }
-$('satButton').onclick=()=>{toggleMap(true);reveal('sat')}
+async function ensureProjection(ctx){
+ if(!ctx||ctx.code||!ref)return
+ const tif=ctx.files.filter(f=>/\.tiff?$/i.test(f.name)).sort((a,b)=>a.size-b.size)[0]
+ if(!tif)return
+ const guessed=await tifCode(tif)
+ if(guessed&&project===ctx&&!ctx.code){
+ ctx.code=crs=guessed;$('epsg').value=guessed;$('crsSource').textContent='Project GeoTIFF · confirm the drawing uses this CRS'
+ $('layerInfo').textContent='EPSG '+guessed+' from project GeoTIFF · verify layer alignment'
+ projectSite(true)
+ }
+}
+$('satButton').onclick=()=>{toggleMap(true);reveal('sat');ensureProjection(project)}
 $('closeMap').onclick=()=>toggleMap(false)
 function locate(value,derived=false){
  const parts=value.trim().match(/(?:^|@|[?&](?:q|query|center)=|\/place\/)([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)(?=$|[,&/?#])/i)
@@ -1293,6 +1305,19 @@ async function independent(file){
  if(!isFinite(min[0]))throw Error('No supported geometry in the selected file.')
  if(min[0]===max[0]&&min[1]===max[1]){min[0]-=5;max[0]+=5;min[1]-=5;max[1]+=5}
  projectHint=ctx.code
+ if(data.layers&&data.paths.length>80){
+ const points=data.paths.map(x=>x[1][0]).filter(v=>Number.isFinite(v[0]+v[1]))
+ const limits=[0,1,2].map(k=>points.map(v=>v[k]||0).sort((a,b)=>a-b))
+ const lower=limits.map(a=>a[Math.floor(a.length*.025)]),upper=limits.map(a=>a[Math.floor(a.length*.975)])
+ const span=Math.max(upper[0]-lower[0],upper[1]-lower[1],1)
+ if(Math.max(...max.map((v,k)=>v-min[k]))>span*5){
+ data.extents=originInfo(min,max)
+ const local=data.paths.filter(([,v])=>v.length&&[0,1,2].every(k=>(v[0][k]||0)>=lower[k]-span*.5&&(v[0][k]||0)<=upper[k]+span*.5))
+ const box=new T.Box3()
+ for(const [,vs] of local)for(const v of vs)if([0,1,2].every(k=>(v[k]||0)>=lower[k]-span*.5&&(v[k]||0)<=upper[k]+span*.5))box.expandByPoint(new T.Vector3(v[0],v[1],v[2]||0))
+ if(!box.isEmpty()){min=box.min.toArray();max=box.max.toArray()}
+ }
+ }
  framed(file,new T.Group(),originInfo(min,max),true)
  return data
 }
@@ -1331,9 +1356,9 @@ async function load(initial=false){
  }
  attachProject(inventory);$("jumpLayers").hidden=!project
  if(standalone&&project){$('layers').open=true;$('topView').click()}
- if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')
+ if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
  if(project&&standalone)reveal('layers')
- if(initial&&autoMap&&p.has('sat'))toggleMap(true)
+ if(initial&&p.has('sat')){await ensureProjection(project);toggleMap(true)}
  link=folder?location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id,...(material?{mtl:material}:{})}):null
  if(link)refreshLink();else history.replaceState(null,'',location.pathname+location.search)
  updateMeter(98,'Rendering 3D view…')
@@ -1462,7 +1487,7 @@ $('topView').onclick=()=>{
  if(!project)return
  const up=new T.Vector3(0,0,1).transformDirection(ref.mesh.matrixWorld)
  orbit.target.set(0,0,0)
- camera.position.copy(up).multiplyScalar(homeDistance*.91)
+ camera.position.copy(up).multiplyScalar(homeDistance*1.06)
  if(up.y>.99)camera.position.z=.00001
  orbit.update();dirty=true
 }
@@ -1486,7 +1511,16 @@ function attachProject(files){
  for(const f of items.sort((a,b)=>a.name.localeCompare(b.name))){
  const row=makeRow(ctx,f)
  if(f.id===primary?.id&&model.userData.prepared){
- row.check.checked=true;row.data=model.userData.prepared;vectors(ctx,row);row.loaded=true;row.note.textContent=row.data.note||'';continue
+ row.check.checked=true;row.data=model.userData.prepared;vectors(ctx,row);row.loaded=true;row.note.textContent=row.data.note||''
+ if(row.data.extents){
+ const btn=el(row.note,'button','Fit all drawing objects')
+ btn.onclick=()=>{
+ const g=row.data.extents,v=new T.Vector3(...g.center).sub(new T.Vector3(...ref.origin)).applyMatrix4(root.matrixWorld)
+ orbit.target.copy(v);camera.position.copy(v).add(new T.Vector3(0,Math.hypot(...g.max.map((x,i)=>x-g.min[i]))*1.6/scale,.00001))
+ camera.far=Math.max(camera.far,camera.position.length()*4);camera.updateProjectionMatrix();orbit.update();dirty=true
+ }
+ }
+ continue
  }
  const saved=activeFolder&&p.get('id')===currentFolder?.id&&p.has('layers')&&(!p.get('file')||p.get('file')===pick.value)
  const enabled=primary?.restore&&saved&&p.get('layers').split(',').includes(f.id)&&f.id!==primary?.id
@@ -1852,6 +1886,8 @@ function makeRow(ctx,f,custom){
  row.busy=true
  try{
  status.textContent='Reading '+f.name+'…'
+ await ensureProjection(ctx)
+ if(project!==ctx)return
  if(custom)await custom(ctx,row)
  else if(/^tiff?$/.test(ext))await raster(ctx,row,f)
  else{
@@ -1957,7 +1993,7 @@ async function raster(ctx,row,file){
  const bar=el(row.note,'div');bar.style.cssText='height:12px;border-radius:5px;background:linear-gradient(to right,'+palette.join(',')+')'
  const labels=el(row.note,'div');labels.style.cssText='display:flex;justify-content:space-between;font:11px monospace'
  const unitLabel=el(row.note,'label','Raster Z units → metres '),units=el(unitLabel,'select')
- const inferred=!ctx.staging&&lo>1000 && lo>max[2]*10 && lo*.01<=max[2]+5 && hi*.01>=min[2]-5
+ const inferred=ctx.staging?(lo>5000&&hi>6000&&hi-lo>100):lo>1000 && lo>max[2]*10 && lo*.01<=max[2]+5 && hi*.01>=min[2]-5
  for(const [name,s] of [['Metres',1],['Centimetres',.01],['Millimetres',.001],['Feet',.3048]])units.add(new Option(name,String(s)))
  units.value=inferred?'0.01':'1'
  function updateScale(){
@@ -1970,7 +2006,7 @@ async function raster(ctx,row,file){
  dirty=true
  }
  units.onchange=()=>{updateScale();ctx.refresh?.()};updateScale()
- if(ctx.staging){el(row.note,'div','Confirm the raster Z units. The default is metres.');return}
+ if(ctx.staging){el(row.note,'div','Check the vertical units against your original survey before measuring.');return}
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Show above survey')
  b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}
  el(row.note,'div','Hide the 3D survey or reduce its opacity to see lower elevations.')

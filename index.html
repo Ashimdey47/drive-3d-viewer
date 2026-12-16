@@ -219,9 +219,16 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #stage #earlyImage>*{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain}
 #earlyText{text-align:center;overflow-wrap:anywhere}
 @media(max-width:860px){#early:not([hidden]){padding:72px 10px 62px}}
+#studio #overlayPicker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 9px;align-items:end;margin:8px 0;padding:9px;border:1px solid #38575a;border-radius:9px;background:#102325}
+#studio #overlayPicker label{display:grid;min-width:0;gap:3px;color:#bed1cf;font-size:11px}
+#studio #overlayPicker label:nth-child(2),#overlayHint{grid-column:1/-1}
+#studio #overlayPicker select{min-width:0;width:100%;max-width:100%;font-size:12px}
+#studio #overlayAdd{grid-row:1;grid-column:2;background:#85e6c6;color:#102525;font-weight:650;padding:7px 10px}
+#overlayHint{overflow-wrap:anywhere;color:#b5d9cf;font-size:11px}
+#studio #layerList .layerRow:has(>label>input:checked){border-left:2px solid #85e6c6;padding-left:6px}
 </style>
 <main id="studio">
-<header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
+<header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers +</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
 <button id="dockToggle" aria-expanded="true" aria-controls="dock">Hide panel</button></header>
 <div id="workspace"><section id="stage"><div id="early" hidden><div id="earlyImage"></div><span id="earlyText"></span></div><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
 <div id="compass" hidden><div id="dial"><div id="needle"><b id="northText">N</b></div></div><span id="northCaption">Grid north</span></div>
@@ -250,6 +257,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </details>
 <details id="layers" open hidden>
 <summary>Survey layers <span id="nLayers"></span></summary>
+<div id="overlayPicker">
+<label>Overlay type<select id="overlayKind" aria-label="Overlay type"></select></label>
+<label>File<select id="overlayFile" aria-label="Overlay file"></select></label>
+<button type="button" id="overlayAdd">+ Add overlay</button>
+<small id="overlayHint" role="status"></small></div>
 <div id="primaryInfo"></div><div class="layerTop"><label><input type="checkbox" id="modelOn" checked> <span id="baseName">3D survey</span></label><input type="range" id="modelFade" min="0" max="100" value="100" aria-label="Survey opacity">
 <select id="appearance" aria-label="Survey appearance"><option value="">Original materials</option><option value="map">Original texture</option><option value="height">DSM colours</option><option value="clay">Solid</option><option value="wire">Wireframe</option></select>
 <label>Vector heights <select id="zMode"><option value="drape">Follow survey</option><option value="original">CAD / source Z</option></select></label>
@@ -1352,6 +1364,7 @@ $('cancelLoad').onclick=()=>{
 }
 function busyUI(state){
  if(!state&&operation){
+ if(!project){$('layers').hidden=true;$('jumpLayers').hidden=true;pendingLayers.clear()}
  const stopped=operation.signal.aborted
  if(!stopped&&$('bar').value<100)operation.abort()
  operation=null;hideControls()
@@ -2057,7 +2070,7 @@ function previewFile(file){
  const draw=(node,label,rank)=>{
  if(signal.aborted||job!==quick||rank<=job.rank)return
  job.rank=rank
- if(innerWidth<=860)dockVisible(false)
+ if(innerWidth<=860&&$('layers').hidden)dockVisible(false)
  $('earlyImage').replaceChildren(node)
  $('earlyText').textContent=file.name+' · '+label+' · Loading interactive view…'
  $('early').hidden=false
@@ -2157,6 +2170,9 @@ async function load(initial=false){
  hint=(initial||(p.has('choose')&&folder?.id===p.get('id')&&p.has('at')))&&/^\d{4,5}$/.test(p.get('epsg'))?p.get('epsg'):''
  primary=file;primary.restore=initial;projectHint='';$('primaryInfo').replaceChildren()
  $('zMode').value='drape'
+ pendingLayers.clear()
+ setupPicker(inventory,file)
+ $('jumpLayers').hidden=false
  const standalone=!isModel(file)
  if(standalone)previewFile(file)
  if(['Point cloud','DSM','DTM','GeoTIFF','Orthomosaic'].includes(outputType(file)))await readCompanion(inventory,file)
@@ -2211,7 +2227,7 @@ function library(path){
  return libs.get(path)
 }
 const extOf=f=>f.name.split('.').pop().toLowerCase()
-const layerFiles=files=>files.filter(f=>/\.(kmz|kml|shp|geojson|dwg|dxf|tiff?|csv|zip)$/i.test(f.name))
+const layerFiles=files=>files.filter(f=>/\.(kmz|kml|shp|geojson|dwg|dxf|tiff?|csv|zip|las|pts|xyz|pcd|ply|obj)$/i.test(f.name))
 const rawFile=f=>f===primary&&busy?f.read():f.raw?f.raw():f.read()
 const el=(parent,tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;parent.append(n);return n}
 function definition(code){
@@ -2243,6 +2259,7 @@ let project=null,projectHint='',layerGeneration=0
 function disposeProject(){
  ++layerGeneration
  if(project){
+ for(const r of project.rows)r.transfer?.abort()
  for(const w of project.workers)w.terminate()
  project.root.removeFromParent()
  project.root.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})
@@ -2312,9 +2329,45 @@ $('topView').onclick=()=>{
  if(up.y>.99)camera.position.z=.00001
  orbit.update();dirty=true
 }
+let pendingLayers=new Set()
+function setupPicker(files,baseFile){
+ const options=layerFiles(files).filter(f=>f.id!==baseFile.id).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+ const kind=$('overlayKind'),pickLayer=$('overlayFile'),add=$('overlayAdd'),info=$('overlayHint')
+ const types=['Point cloud','DSM','DTM','CAD drawing','KML / KMZ','Shapefile','Orthomosaic','GeoTIFF','GeoJSON','Survey CSV','3D model'].filter(t=>options.some(f=>outputType(f)===t))
+ const old=kind.value,previousFile=pickLayer.value
+ kind.replaceChildren(...types.map(t=>new Option(t,t)))
+ if(types.includes(old))kind.value=old
+ add.disabled=kind.disabled=pickLayer.disabled=!types.length
+ function sync(){
+ const f=options.find(f=>f.id===pickLayer.value)
+ const path=f?(f.path||'')+f.name:''
+ pickLayer.title=path
+ info.textContent=f?path+' · '+(f.size/1e6).toFixed(1)+' MB':'No other spatial files in this folder.'
+ }
+ kind.onchange=()=>{
+ pickLayer.replaceChildren(...options.filter(f=>outputType(f)===kind.value).map(f=>new Option((f.path||'')+f.name,f.id)))
+ sync()
+ }
+ pickLayer.onchange=sync;kind.onchange();if([...pickLayer.options].some(o=>o.value===previousFile)){pickLayer.value=previousFile;sync()}
+ add.onclick=()=>{
+ const f=options.find(f=>f.id===pickLayer.value)
+ if(!f)return
+ const row=project?.rows.find(r=>r.file.id===f.id)
+ if(!row){
+ if(pendingLayers.has(f.id))pendingLayers.delete(f.id);else pendingLayers.add(f.id)
+ info.textContent=(pendingLayers.has(f.id)?'Queued ':'Removed ')+f.name+' · '+pendingLayers.size+' waiting for the base view'
+ return
+ }
+ row.check.checked=true
+ $('layerList').prepend(row.wrap)
+ info.textContent='Overlay · '+(f.path||'')+f.name+' · Adjust opacity below.'
+ row.run()
+ }
+}
 function attachProject(files){
  disposeProject()
  if(!ref)return
+ setupPicker(files,primary)
  const items=layerFiles(files).filter(f=>f.id!==primary?.id||!!model.userData.frame)
  const root=new T.Group()
  ref.mesh.updateWorldMatrix(true,false)
@@ -2345,7 +2398,8 @@ function attachProject(files){
  }
  const saved=activeFolder&&p.get('id')===currentFolder?.id&&p.has('layers')&&(!p.get('file')||p.get('file')===pick.value)
  const enabled=primary?.restore&&saved&&p.get('layers').split(',').includes(f.id)&&f.id!==primary?.id
- if(enabled){
+ if(enabled||pendingLayers.has(f.id)){
+ pendingLayers.delete(f.id)
  row.check.checked=true;row.run()
  }
  }
@@ -2699,6 +2753,104 @@ $('zMode').onchange=()=>{
  try{vectors(project,r);fade(r.group,r.alpha.value/100)}catch(e){r.status.textContent=e.message}
  }
 }
+async function cloudOverlay(ctx,row,f,signal){
+ const {origin,min,max}=ctx.geo,ext=extOf(f)
+ const guard=()=>{signal.throwIfAborted();if(project!==ctx)throw new DOMException('Closed','AbortError')}
+ clearGroup(row.group);row.note.replaceChildren()
+ const intersects=box=>box.max.x>=min[0]-origin[0]&&box.min.x<=max[0]-origin[0]&&box.max.y>=min[1]-origin[1]&&box.min.y<=max[1]-origin[1]
+ let total=0,finished=0
+ function insert(xyz,rgb){
+ guard()
+ if(!xyz.length)return
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
+ if(rgb)geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
+ geo.computeBoundingBox()
+ if(!intersects(geo.boundingBox)){geo.dispose();return}
+ const mat=new T.PointsMaterial({size:3,sizeAttenuation:false,transparent:true,depthTest:false,depthWrite:false,vertexColors:!!rgb,color:rgb?0xffffff:0x40eaff})
+ const cloud=new T.Points(geo,mat)
+ cloud.renderOrder=20;row.group.add(cloud);total+=xyz.length/3
+ fade(cloud,row.alpha.value/100)
+ }
+ if(ext==='las'){
+ const head=new DataView(await f.range(0,Math.min(f.size-1,131071),signal))
+ guard()
+ if(head.byteLength<227||head.getUint32(0)!==0x4c415346)throw Error('Invalid LAS header')
+ const offset=head.getUint32(96,true),fmt=head.getUint8(104),stride=head.getUint16(105,true)
+ const count=head.getUint32(107,true)||(head.getUint16(94,true)>=375?Number(head.getBigUint64(247,true)):0)
+ if(!count||fmt>10||stride<20||offset+count*stride>f.size)throw Error('Expected uncompressed LAS')
+ const src=detect(lasProjection(head))[0]
+ if(src&&!ctx.code)throw Error('Set the base projection in Satellite first.')
+ const trans=src&&src!==String(ctx.code)?window.proj4(definition(src),definition(ctx.code)):null
+ const factors=[131,139,147].map(i=>head.getFloat64(i,true)),shift=[155,163,171].map(i=>head.getFloat64(i,true))
+ const colorOffset=({2:20,3:28,5:28,7:30,8:30,10:30})[fmt]
+ const parts=Math.min(64,Math.ceil(count*stride/262144)),records=Math.min(Math.floor(262144/stride),Math.floor(count/parts))
+ let idx=0
+ async function part(){
+ while(idx<parts){
+ guard()
+ const i=idx++,j=parts===64?parseInt(i.toString(2).padStart(6,'0').split('').reverse().join(''),2):i
+ const first=parts<64?Math.floor(j*count/parts):Math.floor((j+.5)*count/parts-records/2)
+ const n=parts<64?Math.floor((j+1)*count/parts)-first:records
+ const a=offset+first*stride,buf=new DataView(await f.range(a,a+n*stride-1,signal))
+ guard()
+ const points=[],rgb=colorOffset?[]:null
+ for(let b=0;b<buf.byteLength;b+=stride){
+ let x=buf.getInt32(b,true)*factors[0]+shift[0],y=buf.getInt32(b+4,true)*factors[1]+shift[1]
+ if(trans)[x,y]=trans.forward([x,y])
+ if(x<min[0]||x>max[0]||y<min[1]||y>max[1])continue
+ points.push(x-origin[0],y-origin[1],buf.getInt32(b+8,true)*factors[2]+shift[2]-origin[2])
+ if(rgb){
+ const k=b+colorOffset,r=buf.getUint16(k,true),g=buf.getUint16(k+2,true),blue=buf.getUint16(k+4,true),d=Math.max(r,g,blue)>255?65535:255
+ rgb.push(r/d,g/d,blue/d)
+ }
+ }
+ insert(points,rgb)
+ row.status.textContent='LAS · '+Math.round(100*++finished/parts)+'% · '+total.toLocaleString()+' points'
+ }
+ }
+ await Promise.all(Array.from({length:4},part))
+ el(row.note,'div',src?'Source EPSG '+src:'Assumes the same coordinates as the base.')
+ }else{
+ const blob=f.blob||await f.raw(n=>row.status.textContent='Reading '+Math.floor(n*100/f.size)+'%',signal)
+ guard()
+ if(ext==='obj'){
+ const source=(await blob.text()).replace(/^[ \t]*v\s+([-+.\deE]+)\s+([-+.\deE]+)\s+([-+.\deE]+)/gm,(_,x,y,z)=>'v '+(+x-origin[0])+' '+(+y-origin[1])+' '+(+z-origin[2]))
+ guard()
+ const mesh=new OBJLoader().parse(source)
+ row.group.add(mesh)
+ if(!intersects(new T.Box3().setFromObject(mesh)))throw Error('OBJ does not overlap. Check survey coordinates.')
+ mesh.traverse(o=>{if(o.isMesh){o.material=new T.MeshBasicMaterial({color:0x95cdd4,side:T.DoubleSide,transparent:true});o.renderOrder=12}})
+ row.status.textContent='OBJ geometry · assumes survey coordinates'
+ return
+ }
+ if(ext==='pcd'||ext==='ply'){
+ const data=await blob.arrayBuffer()
+ const geo=ext==='ply'?new (await import('addons/loaders/PLYLoader.js')).PLYLoader().parse(data):new (await import('addons/loaders/PCDLoader.js')).PCDLoader().parse(data).geometry
+ geo.translate(-origin[0],-origin[1],-origin[2]);insert(geo.attributes.position.array,geo.attributes.color?.array);geo.dispose()
+ }else{
+ const reader=blob.stream().pipeThrough(new TextDecoderStream()).getReader()
+ let carry='',points=[]
+ try{for(;;){
+ guard()
+ const {done,value}=await reader.read(),lines=(carry+(value||'')).split(/\r?\n/)
+ carry=done?'':lines.pop()
+ for(const l of lines){
+ const [x,y,z]=l.trim().split(/[,\s;]+/).map(Number)
+ if(Number.isFinite(x+y+z))points.push(x-origin[0],y-origin[1],z-origin[2])
+ }
+ if(points.length>180000||done){insert(points);points=[]}
+ if(done||total>=2000000)break
+ }}finally{await reader.cancel()}
+ }
+ }
+ guard()
+ if(!total)throw Error('No sampled points overlap. Check projection and survey extent.')
+ row.status.textContent=total.toLocaleString()+' points · preview'
+ const label=el(row.note,'label','Point size '),size=el(label,'input')
+ size.type='range';size.min=1;size.max=10;size.value=3
+ size.oninput=()=>{row.group.children.forEach(o=>o.material.size=+size.value);dirty=true}
+}
 function makeRow(ctx,f,custom){
  const wrap=el($('layerList'),'div');wrap.className='layerRow'
  const name=el(wrap,'label'),check=el(name,'input');check.type='checkbox'
@@ -2708,18 +2860,26 @@ function makeRow(ctx,f,custom){
  const note=el(details,'div'),sub=el(details,'div');sub.className='sublevels'
  const group=new T.Group();ctx.root.add(group)
  const ext=extOf(f)
- const row={file:f,group,check,alpha,status,sub,note,color:({kmz:0x38faff,kml:0x38faff,csv:0xff4d81})[ext]||0xbeff48}
+ name.title=(f.path||'')+f.name
+ const row={file:f,wrap,group,check,alpha,status,sub,note,color:({kmz:0x38faff,kml:0x38faff,csv:0xff4d81})[ext]||0xbeff48}
  ctx.rows.push(row)
  alpha.oninput=()=>fade(group,alpha.value/100)
  row.run=async()=>{
  group.visible=check.checked;dirty=true
+ if(!check.checked&&row.busy)row.transfer?.abort()
+ if(check.checked&&!custom&&$('layerList').firstChild!==wrap)$('layerList').prepend(wrap)
+ levels()
  if(!check.checked||row.loaded||row.busy)return
  row.busy=true
  try{
  status.textContent='Reading '+f.name+'…'
  await ensureProjection(ctx)
- if(project!==ctx)return
+ if(project!==ctx||!check.checked)return
  if(custom)await custom(ctx,row)
+ else if(outputType(f)==='Point cloud'||ext==='obj'){
+ row.transfer=new AbortController()
+ await cloudOverlay(ctx,row,f,row.transfer.signal)
+ }
  else if(/^tiff?$/.test(ext))await raster(ctx,row,f)
  else{
  row.data=await readPaths(ctx,f)
@@ -2727,8 +2887,8 @@ function makeRow(ctx,f,custom){
  vectors(ctx,row)
  if(row.data.note)note.textContent=(ext==='dwg'||ext==='dxf'?'Not drawn as original entities · ':'')+row.data.note
  }
- row.loaded=true;fade(group,alpha.value/100)
- }catch(e){check.checked=false;group.visible=false;status.textContent='Could not show · '+e.message;dirty=true}
+ row.loaded=true;fade(group,alpha.value/100);levels()
+  }catch(e){row.transfer?.abort();check.checked=false;group.visible=false;status.textContent=e.name==='AbortError'?'Stopped · tick to retry':'Could not show · '+e.message;dirty=true}
  finally{row.busy=false}
  }
  check.onchange=row.run;return row
@@ -2913,7 +3073,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  }
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('color',new T.BufferAttribute(rgb,3));geo.setIndex(index)
  const surface=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-1}))
- surface.renderOrder=6;row.group.add(surface)
+ surface.renderOrder=ctx.staging?0:6;row.group.add(surface)
  row.status.textContent=lo.toFixed(2)+' – '+hi.toFixed(2)+' · '+w+' × '+h+' surface'
  const bar=el(row.note,'div');bar.style.cssText='height:12px;border-radius:5px;background:linear-gradient(to right,'+palette.join(',')+')'
  const labels=el(row.note,'div');labels.style.cssText='display:flex;justify-content:space-between;font:11px monospace'
@@ -2938,7 +3098,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  };updateScale();row.plan?.()
  if(ctx.staging){el(row.note,'div','Check the vertical units against your original survey before measuring.');return}
  const label=el(row.note,'label'),b=el(label,'input');b.type='checkbox';label.append('Show above survey')
- b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}
+ b.checked=true;surface.material.depthTest=false;b.onchange=()=>{surface.material.depthTest=!b.checked;dirty=true}
  el(row.note,'div','Hide the 3D survey or reduce its opacity to see lower elevations.')
  }
 }
@@ -2999,7 +3159,13 @@ $('enableTiles').onclick=async()=>{
  if(!row.loaded){ctx.tiles=null;row.check.disabled=true}
 }
 
-$('jumpLayers').onclick=()=>reveal('layers')
+$('jumpLayers').onclick=()=>{
+ if(!project&&busy){
+ $('layers').hidden=false
+ $('layerInfo').textContent='Select overlays now. They will open when the base survey is ready.'
+ }
+ reveal('layers')
+}
 const p=new URLSearchParams(location.hash.slice(1))
 if(p.get('pin')){locate(p.get('pin'));toggleMap(true)}
 if(p.get('id')){

@@ -15,6 +15,26 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 .aciGrid{display:grid;grid-template-columns:repeat(15,1fr);gap:2px}
 .aciGrid button{width:100%;aspect-ratio:1;margin:0;border:none;border-radius:2px;padding:0}
 .aciGrid button:hover{outline:2px solid white}
+.cadQuick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;background:#e7f4ef;color:#174c43;border-radius:7px;padding:5px 7px}
+.layerRow .cadQuick label{flex:0 0 auto;display:flex;gap:4px;align-items:center;font-size:12px;margin:0 8px 0 0;cursor:pointer}
+.cadQuick button,.cadList .cadTools button{padding:4px 7px;margin:0;font-size:11px;min-height:0;border-radius:5px}
+.sublevels.cadList{grid-template-columns:repeat(auto-fill,minmax(min(100%,246px),1fr));gap:2px;max-height: min(65vh,580px);padding:3px 0;grid-auto-flow:row dense}
+.cadList .cadTools{padding:4px;gap:4px}
+.cadList .cadTools input{padding:4px 7px;font-size:12px}
+.cadList .cadCard{display:grid;grid-template-columns:18px minmax(0,1fr) 28px 35px;align-items:center;gap:3px;padding:2px 4px;border:0;border-radius:3px;font-size:11px;line-height:1.25}
+.cadList .cadCard:hover{background:#20414a}
+.cadCard>label{grid-column:2;grid-row:1;margin:0;min-width:0;display:flex;align-items:center;gap:3px;cursor:pointer}
+.cadCard>label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cadCard>label input,.cadQuick input{flex:none;margin:0;width:13px;height:13px;accent-color:#198a72}
+.cadCard>input[type=color]{grid-row:1;grid-column:1;margin:0;width:18px;height:18px;min-width:0;border:0;background:none;appearance:none}
+.cadCard>input[type=color]::-webkit-color-swatch-wrapper{padding:1px}
+.cadCard>input[type=color]::-webkit-color-swatch{border:1px solid #ffffff70;border-radius:3px}
+.cadCard>button{grid-column:3;grid-row:1;margin:0;font-size:10px;padding:2px 3px;border-radius:3px}
+.cadCard>details{grid-column:4;grid-row:1}
+.cadCard>details[open]{grid-column:1/-1;grid-row:2;padding:4px}
+.layerRow .cadCard>details>summary{padding:1px 0;font-size:10px}
+
+.cadList button,.cadList input[type=search]{color:#123d37}.cadList .aciGrid button{margin:0;padding:0}.cadCard>label input,.cadQuick input{padding:0}.cadCard>input[type=color]{border-radius:2px}.cadList .cadCard>label{font-size:11px;font-weight:500}
 </style>
 <header><strong><span>◈</span> Orbit</strong><button id="jumpLayers" hidden>Layers</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button></header>
 <main>
@@ -1310,7 +1330,7 @@ function drawContourLabels(svg){
  group.setAttribute('style','font:bold 12px system-ui;text-anchor:middle;paint-order:stroke;stroke:#10212d;stroke-width:3;stroke-linejoin:round')
  svg.append(group)
  for(const l of r.labelPoints){
- if(!l.node.visible)continue
+ if(!l.node.userData.showLabels)continue
  v.fromArray(l.xyz).applyMatrix4(matrix)
  if(Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1)continue
  const x=Math.round((v.x+1)*width/2),y=Math.round((1-v.y)*height/2)
@@ -1357,7 +1377,13 @@ function vectors(ctx,row){
  if(!groups.size)throw Error('No supported linework or points in file')
  if(!any)throw Error('Outside the survey · check projection or local drawing origin')
  const hex=n=>'#'+n.toString(16).padStart(6,'0')
- const controls=new Map(),contours=[],labelNodes=new Map()
+ const controls=new Map(),labelNodes=new Map()
+ const labelNames=new Set((row.data.labels||[]).map(l=>l.layer))
+ row.states??=new Map()
+ function enableDrawing(){
+ if(!row.check.checked){row.check.checked=true;row.group.visible=true}
+ dirty=true
+ }
  row.labelPoints=[];row.quick?.remove();let sync=()=>{}
  row.overrides??=new Map()
  const items=cad?row.data.layers.slice().sort((a,b)=>a.name.localeCompare(b.name)):[...groups.keys()].map(name=>({name}))
@@ -1386,10 +1412,19 @@ function vectors(ctx,row){
  const card=cad?el(row.sub,'div'):row.sub
  const label=el(card,'label'),box=el(label,'input')
  box.type='checkbox';box.value=name;node.visible=box.checked=!hidden.has(name)
- label.append(name);box.onchange=()=>{node.visible=box.checked;sync();dirty=true}
+ if(!cad)label.append(name);box.onchange=()=>{node.visible=box.checked;sync();dirty=true}
  if(!cad)continue
  card.className='cadCard'
- const toggle=value=>{box.checked=value;box.onchange()}
+ const keys=[]
+ if(colors.size||!labelNames.has(name))keys.push(/contour|isoline|(^|[^a-z])cont([ _-]|$)/i.test(name)?'lines':'other')
+ if(labelNames.has(name))keys.push('labels')
+ if(!row.states.has(name))row.states.set(name,{lines:true,labels:false,other:true})
+ const state=row.states.get(name)
+ const toggle=value=>{for(const k of keys)state[k]=value;sync()}
+ box.onchange=()=>toggle(box.checked)
+ label.title=name
+ el(label,'span',name)
+ 
  const pick=el(card,'input');pick.type='color';pick.setAttribute('aria-label',name+' colour')
  const code=el(card,'code'),reset=el(card,'button','Reset'),solo=el(card,'button','Solo')
  solo.onclick=()=>{for(const c of controls.values())c.toggle(c.card===card)}
@@ -1401,10 +1436,10 @@ function vectors(ctx,row){
  }
  pick.oninput=()=>paint(parseInt(pick.value.slice(1),16));reset.onclick=()=>paint(null)
  paint(row.overrides.get(name))
- controls.set(name,{card,paint,toggle})
- if(colors.size&&/contour|isoline|(^|[^a-z])cont([ _-]|$)/i.test(name))contours.push({toggle,box})
+ controls.set(name,{card,paint,toggle,box,state,keys,node})
  const info=el(card,'details')
- el(info,'summary',meta.shown+' of '+meta.total+' drawn · '+(meta.idx>0&&meta.idx<256?'ACI '+meta.idx:'RGB')+' · '+meta.line)
+ const summary=el(info,'summary','Info');summary.title='Layer properties and palette';info.append(code,reset)
+ el(info,'div',meta.shown+' of '+meta.total+' drawn · '+(meta.idx>0&&meta.idx<256?'ACI '+meta.idx:'RGB')+' · '+meta.line)
  el(info,'div',['Layer '+hex(meta.rgb),meta.weight!=null?'Weight code '+meta.weight:'',meta.off?'Off':'On',meta.frozen?'Frozen':'',meta.locked?'Locked':''].filter(Boolean).join(' · '))
  el(info,'div',Object.entries(meta.types).map(([k,v])=>k+' '+v).join(' · ')||'Empty layer')
  const swatches=el(info,'div')
@@ -1420,25 +1455,37 @@ function vectors(ctx,row){
  })
  }
  }
- if(cad&&(contours.length||row.data.labels.length)){
- const bar=document.createElement('div');row.quick=bar;row.status.parentNode.before(bar)
- bar.style.cssText='display:flex;gap:14px;flex-wrap:wrap;align-items:center;width:100%;background:#e7f4ef;color:#174c43;border-radius:8px;padding:9px 12px'
- function switchBox(title,on,fn){
- const label=el(bar,'label'),b=el(label,'input');b.type='checkbox';b.checked=on;label.append(' '+title);b.onchange=()=>{fn(b.checked);dirty=true};return b
+ if(cad){
+ const bar=document.createElement('div');row.quick=bar;row.status.parentNode.before(bar);bar.className='cadQuick'
+ const switches=new Map()
+ const all=[...controls.values()]
+ const change=fn=>{for(const c of all)for(const k of c.keys)c.state[k]=fn(k,c.state[k]);sync()}
+ for(const [key,title] of [['lines','Contour lines'],['labels','Contour labels'],['other','Other CAD details']]){
+ if(!all.some(c=>c.keys.includes(key)))continue
+ const label=el(bar,'label'),b=el(label,'input');b.type='checkbox';label.append(title)
+ b.onchange=()=>change((k,v)=>k===key?b.checked:v)
+ switches.set(key,b)
  }
- const line=contours.length?switchBox('Contour lines',true,on=>contours.forEach(c=>c.toggle(on))):null
- const names=new Set(row.data.labels.map(l=>l.layer))
+ if(switches.size>1){
+ for(const [title,filter] of [['Contours only',k=>k!=='other'],['Details only',k=>k==='other'],['Show all',()=>true]]){
+ const button=el(bar,'button',title);button.type='button';button.onclick=()=>change(filter)
+ }
+ }
  row.labelPoints=row.data.labels.map(l=>({...l,node:labelNodes.get(l.layer),xyz:local(l.p)}))
- row.labelsOn??=false
- const text=names.size?switchBox('Contour labels',row.labelsOn,on=>{
- row.labelsOn=on
- if(on)for(const name of names)controls.get(name).toggle(true)
- }):null
- sync=()=>{
- if(line){const n=contours.filter(c=>c.box.checked).length;line.checked=n===contours.length;line.indeterminate=n>0&&n<contours.length}
- if(text)text.checked=row.labelsOn&&[...names].some(n=>labelNodes.get(n).visible)
+ sync=(enable=true)=>{
+ if(enable)enableDrawing()
+ for(const {box,node,state,keys} of all){
+ const n=keys.filter(k=>state[k]).length
+ box.checked=n===keys.length;box.indeterminate=n>0&&!box.checked
+ node.visible=keys.some(k=>k!=='labels'&&state[k]);node.userData.showLabels=state.labels
  }
- sync()
+ for(const [key,b] of switches){
+ const relevant=all.filter(c=>c.keys.includes(key)),n=relevant.filter(c=>c.state[key]).length
+ b.checked=n===relevant.length;b.indeterminate=n>0&&!b.checked
+ }
+ row.labelsOn=all.some(c=>c.state.labels);dirty=true
+ }
+ sync(false)
  }
  row.status.textContent=(cad?items.length+' CAD layers · Colours & details':groups.size+' sublayers')+' · '+row.data.paths.length+' features'
 }

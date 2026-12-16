@@ -171,6 +171,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #pinCard output{margin-left:auto;font-family:monospace;color:#fff}
 #pinCard button{margin:4px 7px 0 0}
 #pinCard #copyNote{color:#9aefd0}
+#projectionFields{display:grid;gap:8px;background:#152429;padding:10px;border-radius:8px;margin:10px 0}
+#projectionFields label{display:grid;gap:3px;font-size:12px}
+#projectionFields #utmFields{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#projectionFields #utmZone,#projectionFields select{width:100%;min-width:0;border:1px solid #46585c;border-radius:6px;padding:7px;font:13px system-ui}
+#projectionSummary{color:#9ae4d2;font-size:12px}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
@@ -212,7 +217,10 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </details>
 <div id="sat" hidden>
 <div class="bar"><b>Google Satellite</b><button id="closeMap" aria-label="Close satellite map">×</button></div>
-<div hidden id="gis"><b>Output centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><label>EPSG <input id="epsg" placeholder="Code" inputmode="numeric"></label> <button id="project">Use model centre</button><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
+<div hidden id="gis"><b>Output centre · source coordinates</b><span id="center"></span><p id="crsSource"></p><details><summary>Bounds and GIS metadata</summary><p id="extents"></p><div id="metadata"></div></details><input type="hidden" id="epsg"><div id="projectionFields">
+<label>Coordinate system<select id="datum"><option value="utm">WGS 84 / UTM</option><option value="4326">WGS 84 · Longitude / latitude</option><option value="3857">WGS 84 · Web Mercator</option></select></label>
+<div id="utmFields"><label>UTM zone<input id="utmZone" placeholder="46 or 46N" autocomplete="off"></label><label>Hemisphere<select id="hemisphere"><option value="N">North (N)</option><option value="S">South (S)</option></select></label></div>
+<output id="projectionSummary"></output><button id="project">Use model centre</button></div><p id="geoNote"></p></div><form id="pinForm"><input id="coords" placeholder="Latitude, longitude" aria-label="Latitude, longitude" required><button>Locate</button></form>
 <div id="pinCard" hidden><b id="pinTitle"></b><div>Latitude <output id="pinLat"></output>°</div><div>Longitude <output id="pinLng"></output>°</div><button id="copyCoords" type="button">Copy coordinates</button><span id="copyNote" aria-live="polite"></span></div>
 <p id="mapInfo">Right-click the site in Google Maps to copy its latitude and longitude.</p>
 <iframe id="map" hidden title="Google satellite imagery" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
@@ -220,7 +228,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </div>
 <details id="guide"><summary>Viewer guide</summary><footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan</footer>
 <input type="file" multiple hidden id="files" accept=".las,.xyz,.pts,.pcd,.kmz,.kml,.shp,.shx,.dbf,.zip,.geojson,.dwg,.dxf,.tif,.tiff,.csv,.prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
-<details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, enter the source EPSG under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>DSM colours</summary><p>Terrain spacing spreads the middle 96% of sampled vertex elevations over the central six colour intervals. The end intervals include the minimum and maximum. Linear spacing uses equal elevation steps. Values are in the selected source unit.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Paste the folder link, click List models and choose an OBJ, GLB, glTF, FBX, STL, PLY or 3DS file. Choose its material if needed, then click Load model. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Check the preview and copy the client link. The link opens the chosen file directly.</p></details>
+<details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, choose the source system, UTM zone and hemisphere under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>DSM colours</summary><p>Terrain spacing spreads the middle 96% of sampled vertex elevations over the central six colour intervals. The end intervals include the minimum and maximum. Linear spacing uses equal elevation steps. Values are in the selected source unit.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Paste the folder link, click List models and choose an OBJ, GLB, glTF, FBX, STL, PLY or 3DS file. Choose its material if needed, then click Load model. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Check the preview and copy the client link. The link opens the chosen file directly.</p></details>
 </details>
 </div></div></div>
 <div id="statusBar"><p id="msg" role="status">Loading 3D engine… If this persists, check your connection and WebGL support.</p>
@@ -685,17 +693,47 @@ function readGIS(obj){
  crs=conflict?'':unique[0]||fallback||remembered()||projectHint
  source=conflict?'Conflicting CRS tags':inside.length?'OBJ metadata':outside.length?'Projection file':fallback?'Shared model setting':crs?(remembered()?'Saved model setting':'Project GeoTIFF'):''
  $('crsSource').textContent=source||(sidecar?'Unrecognised projection file':'No projection tag found')
- $('epsg').value=crs
+ fillProjection(crs)
  $('center').textContent=xyz(ref.center)
  $('extents').textContent='Min '+xyz(ref.min)+' | Max '+xyz(ref.max)
  $('metadata').textContent=header.split('\n').filter(x=>/geo|offset|epsg|origin|UTM|CRS|projection|datum|coordinate|WGS|survey|shift/i.test(x)).slice(0,8).join('\n')||'No embedded coordinate system or offset tags detected.'
- $('geoNote').textContent=crs?'Detected EPSG '+crs:'No CRS detected. Enter the source EPSG code to locate the model.'
- if(conflict)$('geoNote').textContent='Conflicting CRS tags. Confirm the source EPSG code.'
+ $('geoNote').textContent=crs?'Detected EPSG '+crs:'Choose the coordinate system used in your survey export.'
+ if(conflict)$('geoNote').textContent='Conflicting CRS tags. Check the source projection.'
  if(crs&&!pin)projectSite(true)
 }
+function projectionName(code){
+ if(+code===4326)return 'WGS 84 · Longitude / latitude'
+ if(+code===3857)return 'Web Mercator'
+ return 'WGS 84 / UTM '+(+code%100)+(+code>=32700?'S':'N')
+}
+function fillProjection(code){
+ $('epsg').value=code||''
+ const utm=/^(326|327)(0[1-9]|[1-5]\d|60)$/.test(String(code))
+ $('datum').value=[4326,3857].includes(+code)?String(code):'utm'
+ $('utmZone').value=utm?String(+code%100):''
+ $('hemisphere').value=utm&&+code>=32700?'S':'N'
+ previewProjection()
+}
+function previewProjection(){
+ const utm=$('datum').value==='utm'
+ $('utmFields').hidden=!utm
+ let code=Number($('datum').value)
+ if(utm){
+ const match=$('utmZone').value.trim().match(/^(?:zone\s*)?(\d{1,2})\s*([NS])?$/i)
+ if(match?.[2])$('hemisphere').value=match[2].toUpperCase()
+ code=match&&+match[1]>=1&&+match[1]<=60?($('hemisphere').value==='S'?32700:32600)+Number(match[1]):0
+ }
+ $('project').disabled=!code
+ $('projectionSummary').textContent=code?projectionName(code)+' · EPSG '+code:'Enter a zone from 1 to 60 and choose North or South.'
+ return code
+}
+$('utmZone').oninput=previewProjection
+$('datum').onchange=previewProjection
+$('hemisphere').onchange=()=>{$('utmZone').value=$('utmZone').value.replace(/\s*[NS]$/i,'');previewProjection()}
+$('utmZone').onkeydown=e=>{if(e.key==='Enter'&&previewProjection())projectSite(false)}
 function projectSite(auto=false){
  if(!ref)return
- const code=Number($('epsg').value.trim().replace(/^EPSG\s*:?\s*/i,''))
+ const code=auto?Number($('epsg').value):previewProjection()
  let def
  if(code===4326||code===3857)def='EPSG:'+code
  if(Number.isInteger(code)&&((code>=32601&&code<=32660)||(code>=32701&&code<=32760)))def='+proj=utm +zone='+(code%100)+(code>=32700?' +south':'')+' +datum=WGS84 +units=m +no_defs'
@@ -707,11 +745,12 @@ function projectSite(auto=false){
  const [lon,lat]=window.proj4(def,'EPSG:4326',[x,y])
  if(!isFinite(lat)||!isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error()
  manual=auto&&['OBJ metadata','Projection file','Project GeoTIFF'].includes(source)?'':String(code)
+ crs=String(code);fillProjection(crs);dirty=true
  if(manual)saveProjection(manual)
  if(!auto)$('crsSource').textContent='Selected for this model'
  locate(lat.toFixed(7)+','+lon.toFixed(7),true)
- if(!auto&&project){dirty=true;project.code=String(code);$('layerInfo').textContent='EPSG '+code+' · Reload layers to apply the new coordinates.';attachProject(inventory)}
- $('geoNote').textContent='Map centred on model bounds using EPSG '+code+'.'
+ if(!auto&&project&&project.code!==crs){dirty=true;project.code=String(code);$('layerInfo').textContent='EPSG '+code+' · Reload layers to apply the new coordinates.';attachProject(inventory)}
+ $('geoNote').textContent='Map centred on model bounds using '+projectionName(code)+'.'
  }catch{$('geoNote').textContent='Conversion unavailable. Check the CRS and coordinates.'}
 }
 $('project').onclick=()=>projectSite(false)
@@ -771,7 +810,7 @@ async function ensureProjection(ctx){
  if(!tif)return
  const guessed=await tifCode(tif)
  if(guessed&&project===ctx&&!ctx.code){
- ctx.code=crs=guessed;dirty=true;$('epsg').value=guessed;$('crsSource').textContent='Project GeoTIFF · confirm the drawing uses this CRS'
+ ctx.code=crs=guessed;dirty=true;fillProjection(guessed);$('crsSource').textContent='Project GeoTIFF · confirm the drawing uses this CRS'
  $('layerInfo').textContent='EPSG '+guessed+' from project GeoTIFF · verify layer alignment'
  projectSite(true)
  }
@@ -1621,7 +1660,7 @@ function attachProject(files){
  $('modelOn').parentElement.hidden=$('modelFade').hidden=$('appearance').hidden=!!model.userData.frame
  $('modelOn').checked=true;$('modelFade').value=100;$('appearance').value=''
  $('nLayers').textContent=' · '+items.length+' overlay candidates'
- $('layerInfo').textContent=(ctx.code?'EPSG '+ctx.code:'Set the survey EPSG in Satellite for geographic layers')+' · Unreferenced CAD uses survey coordinates. Draping approximates the surface. Outside the mesh, lines use centre height.'
+ $('layerInfo').textContent=(ctx.code?'EPSG '+ctx.code:'Set the survey projection in Satellite for geographic layers')+' · Unreferenced CAD uses survey coordinates. Draping approximates the surface. Outside the mesh, lines use centre height.'
  for(const f of items.sort((a,b)=>a.name.localeCompare(b.name))){
  const row=makeRow(ctx,f)
  if(f.id===primary?.id&&model.userData.prepared){

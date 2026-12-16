@@ -1188,7 +1188,7 @@ async function largeMesh(blob,total,overlay){
  indices[count++]=used++
  }
  let previous=0
- for await(const {lines} of chunks(blob)){
+ for await(const {lines,bytes} of chunks(blob)){
  for(const raw of lines){
  const line=raw.trim()
  if(line.startsWith('#')){if(!overlay)geoHeader(line);continue}

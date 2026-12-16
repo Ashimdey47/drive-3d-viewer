@@ -80,6 +80,7 @@ function resetMeasure(){points=[];draw()}
 function draw(){
  const svg=$('marks'),mode=tool.value
  svg.replaceChildren()
+ drawContourLabels(svg)
  if(!mode)return
  const ns='http://www.w3.org/2000/svg'
  function mark(tag,attrs,value){
@@ -1144,6 +1145,7 @@ function attachProject(files){
 
 
 function cadConvert(db,dxf){
+ const labels=[]
  const list=db.entities
  const aci=[0,16711680,16776960,65280,65535,255,16711935,16777215,8421504,12632256,16711680,16744319,13369344,13395558,10027008,10046540,8323072,8339263,4980736,4990502,16727808,16752511,13382400,13401958,10036736,10051404,8331008,8343359,4985600,4992806,16744192,16760703,13395456,13408614,10046464,10056268,8339200,8347455,4990464,4995366,16760576,16768895,13408512,13415014,10056192,10061132,8347392,8351551,4995328,4997670,16776960,16777087,13421568,13421670,10000384,10000460,8355584,8355647,5000192,5000230,12582656,14679935,10079232,11717734,7510016,8755276,6258432,7307071,3755008,4344870,8388352,12582783,6736896,10079334,5019648,7510092,4161280,6258495,2509824,3755046,4194048,10485631,3394560,8375398,2529280,6264908,2064128,5209919,1264640,3099686,65280,8388479,52224,6736998,38912,5019724,32512,4161343,19456,2509862,65343,8388511,52275,6737023,38950,5019743,32543,4161359,19475,2509871,65407,8388543,52326,6737049,38988,5019762,32575,4161375,19494,2509881,65471,8388575,52377,6737074,39026,5019781,32607,4161391,19513,2509890,65535,8388607,52428,6737100,39064,5019800,32639,4161407,19532,2509900,49151,8380415,39372,6730444,29336,5014936,24447,4157311,14668,2507340,32767,8372223,26316,6724044,19608,5010072,16255,4153215,9804,2505036,16383,8364031,13260,6717388,9880,5005208,8063,4149119,4940,2502476,255,8355839,204,6710988,152,5000344,127,4145023,76,2500172,4129023,10452991,3342540,8349388,2490520,6245528,2031743,5193599,1245260,3089996,8323327,12550143,6684876,10053324,4980888,7490712,4128895,6242175,2490444,3745356,12517631,14647295,10027212,11691724,7471256,8735896,6226047,7290751,3735628,4335180,16711935,16744447,13369548,13395660,9961624,9981080,8323199,8339327,4980812,4990540,16711871,16744415,13369497,13395634,9961586,9981061,8323167,8339311,4980793,4990530,16711807,16744383,13369446,13395609,9961548,9981042,8323135,8339295,4980774,4990521,16711743,16744351,13369395,13395583,9961510,9981023,8323103,8339279,4980755,4990511,3355443,5987163,8684676,11382189,14079702,16777215]
  const layers=new Map()
@@ -1159,6 +1161,16 @@ function cadConvert(db,dxf){
  for(const e of list){
  const kind=e.type,layer=e.layer||'0'
  const meta=getLayer(layer);meta.total++;meta.types[kind]=(meta.types[kind]||0)+1
+ if(/^(M?TEXT|ATTRIB)$/.test(kind)&&/contour|isolines?|(^|[^a-z])cont([ _-]|$)/i.test(layer)){
+ const pos=e.startPoint||e.position||e.insertionPoint
+ const value=String(e.text??'').trim()
+ const parsed=value.match(/^([-+]?\d+(?:\.\d+)?)\s*(?:m|ft|')?$/i)
+ if(pos&&parsed&&Number.isFinite(pos.x)&&Number.isFinite(pos.y)){
+ labels.push({layer,text:value,p:p(pos,e.elevation||Number(parsed[1])),rgb:e.color??aci[e.colorIndex]??meta.rgb})
+ if(!labels.at(-1).p[2])labels.at(-1).p[2]=Number(parsed[1])
+ meta.shown++;continue
+ }
+ }
  let points,closed=false
  if(kind==='LINE')points=e.vertices?.map(v=>p(v))||[p(e.startPoint),p(e.endPoint)]
  else if(/^(LW)?POLYLINE(2D|3D)?$/.test(kind)){
@@ -1189,7 +1201,7 @@ function cadConvert(db,dxf){
  meta.shown++
  paths.push([layer,points,rgb])
  }
- return {layers:[...layers.values()],aci,paths,note:Object.entries(counts).map(([k,v])=>k+' '+v).join(', ')}
+ return {labels,layers:[...layers.values()],aci,paths,note:Object.entries(counts).map(([k,v])=>k+' '+v).join(', ')}
 }
 async function readCad(ctx,file){
  const data=await (await rawFile(file)).arrayBuffer()
@@ -1286,6 +1298,31 @@ async function readPaths(ctx,f){
 function clearGroup(group){
  group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.clear()
 }
+function drawContourLabels(svg){
+ if(!project)return
+ const width=canvas.clientWidth,height=canvas.clientHeight
+ const v=new T.Vector3(),used=new Set()
+ for(const r of project.rows){
+ if(!r.labelsOn||!r.group.visible||!r.alpha.valueAsNumber||!r.labelPoints?.length)continue
+ const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(r.group.matrixWorld)
+ const group=document.createElementNS(svg.namespaceURI,'g')
+ group.setAttribute('opacity',r.alpha.value/100)
+ group.setAttribute('style','font:bold 12px system-ui;text-anchor:middle;paint-order:stroke;stroke:#10212d;stroke-width:3;stroke-linejoin:round')
+ svg.append(group)
+ for(const l of r.labelPoints){
+ if(!l.node.visible)continue
+ v.fromArray(l.xyz).applyMatrix4(matrix)
+ if(Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1)continue
+ const x=Math.round((v.x+1)*width/2),y=Math.round((1-v.y)*height/2)
+ const a=Math.floor(x/40),b=Math.floor(y/13)
+ if(used.has(a+','+b))continue
+ for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)used.add(i+','+j)
+ const t=document.createElementNS(svg.namespaceURI,'text')
+ t.setAttribute('x',x);t.setAttribute('y',y);t.setAttribute('fill','#'+((r.overrides.get(l.layer)??l.rgb)&0xffffff).toString(16).padStart(6,'0'))
+ t.textContent=l.text;group.append(t)
+ }
+ }
+}
 function vectors(ctx,row){
  const {origin,min,max,center}=ctx.geo,groups=new Map(),drape=$('zMode').value==='drape'
  const hidden=new Set([...row.sub.querySelectorAll('input[type=checkbox]:not(:checked)')].map(i=>i.value))
@@ -1320,7 +1357,8 @@ function vectors(ctx,row){
  if(!groups.size)throw Error('No supported linework or points in file')
  if(!any)throw Error('Outside the survey · check projection or local drawing origin')
  const hex=n=>'#'+n.toString(16).padStart(6,'0')
- const controls=new Map()
+ const controls=new Map(),contours=[],labelNodes=new Map()
+ row.labelPoints=[];row.quick?.remove();let sync=()=>{}
  row.overrides??=new Map()
  const items=cad?row.data.layers.slice().sort((a,b)=>a.name.localeCompare(b.name)):[...groups.keys()].map(name=>({name}))
  if(cad){
@@ -1334,7 +1372,7 @@ function vectors(ctx,row){
  }
  for(const meta of items){
  const {name}=meta,colors=groups.get(name)||new Map()
- const node=new T.Group();row.group.add(node)
+ const node=new T.Group();row.group.add(node);labelNodes.set(name,node)
  for(const [colour,g] of colors){
   for(const [coords,point] of [[g.lines,false],[g.dots,true]]){
  if(!coords.length)continue
@@ -1342,13 +1380,13 @@ function vectors(ctx,row){
  geo.setAttribute('position',new T.Float32BufferAttribute(coords,3))
  const options={color:colour,toneMapped:false,transparent:true,depthTest:!cad&&!drape,depthWrite:false}
  const item=point?new T.Points(geo,new T.PointsMaterial({...options,size:7,sizeAttenuation:false})):new T.LineSegments(geo,new T.LineBasicMaterial(options))
- item.renderOrder=cad?(point?102:100):(point?32:30);item.userData.source=colour;node.add(item)
+ item.renderOrder=cad?(/contour|isoline/i.test(name)?110:point?102:100):(point?32:30);item.userData.source=colour;node.add(item)
  }
  }
  const card=cad?el(row.sub,'div'):row.sub
  const label=el(card,'label'),box=el(label,'input')
  box.type='checkbox';box.value=name;node.visible=box.checked=!hidden.has(name)
- label.append(name);box.onchange=()=>{node.visible=box.checked;dirty=true}
+ label.append(name);box.onchange=()=>{node.visible=box.checked;sync();dirty=true}
  if(!cad)continue
  card.className='cadCard'
  const toggle=value=>{box.checked=value;box.onchange()}
@@ -1364,6 +1402,7 @@ function vectors(ctx,row){
  pick.oninput=()=>paint(parseInt(pick.value.slice(1),16));reset.onclick=()=>paint(null)
  paint(row.overrides.get(name))
  controls.set(name,{card,paint,toggle})
+ if(colors.size&&/contour|isoline|(^|[^a-z])cont([ _-]|$)/i.test(name))contours.push({toggle,box})
  const info=el(card,'details')
  el(info,'summary',meta.shown+' of '+meta.total+' drawn · '+(meta.idx>0&&meta.idx<256?'ACI '+meta.idx:'RGB')+' · '+meta.line)
  el(info,'div',['Layer '+hex(meta.rgb),meta.weight!=null?'Weight code '+meta.weight:'',meta.off?'Off':'On',meta.frozen?'Frozen':'',meta.locked?'Locked':''].filter(Boolean).join(' · '))
@@ -1380,6 +1419,26 @@ function vectors(ctx,row){
  const btn=el(grid,'button');btn.title='ACI '+(i+1)+' · '+hex(rgb);btn.setAttribute('aria-label',btn.title);btn.style.background=hex(rgb);btn.onclick=()=>paint(rgb)
  })
  }
+ }
+ if(cad&&(contours.length||row.data.labels.length)){
+ const bar=document.createElement('div');row.quick=bar;row.status.parentNode.before(bar)
+ bar.style.cssText='display:flex;gap:14px;flex-wrap:wrap;align-items:center;width:100%;background:#e7f4ef;color:#174c43;border-radius:8px;padding:9px 12px'
+ function switchBox(title,on,fn){
+ const label=el(bar,'label'),b=el(label,'input');b.type='checkbox';b.checked=on;label.append(' '+title);b.onchange=()=>{fn(b.checked);dirty=true};return b
+ }
+ const line=contours.length?switchBox('Contour lines',true,on=>contours.forEach(c=>c.toggle(on))):null
+ const names=new Set(row.data.labels.map(l=>l.layer))
+ row.labelPoints=row.data.labels.map(l=>({...l,node:labelNodes.get(l.layer),xyz:local(l.p)}))
+ row.labelsOn??=false
+ const text=names.size?switchBox('Contour labels',row.labelsOn,on=>{
+ row.labelsOn=on
+ if(on)for(const name of names)controls.get(name).toggle(true)
+ }):null
+ sync=()=>{
+ if(line){const n=contours.filter(c=>c.box.checked).length;line.checked=n===contours.length;line.indeterminate=n>0&&n<contours.length}
+ if(text)text.checked=row.labelsOn&&[...names].some(n=>labelNodes.get(n).visible)
+ }
+ sync()
  }
  row.status.textContent=(cad?items.length+' CAD layers · Colours & details':groups.size+' sublayers')+' · '+row.data.paths.length+' features'
 }

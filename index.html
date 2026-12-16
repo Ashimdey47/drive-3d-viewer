@@ -214,11 +214,16 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio #statusBar:has(#scanCloud:not([hidden])) #msg{max-width:30%}
 #studio #statusBar:has(#pauseLoad:not([hidden])) #msg{max-width:23%}
 @media(max-width:760px){#studio #statusBar:has(#loading:not([hidden])) #msg{display:none}#studio #statusBar #loading{flex-wrap:wrap}#studio #statusBar #amount{max-width:100%;font-size:11px}#studio #statusBar #bar{min-width:40px}}
+#early:not([hidden]){display:flex;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;padding:85px var(--rightEdge,18px) 65px 16px;background:#080f13;z-index:5;gap:10px;color:#c1e8de;font-size:13px}
+#earlyImage{flex:1;width:100%;min-height:0;position:relative}
+#stage #earlyImage>*{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain}
+#earlyText{text-align:center;overflow-wrap:anywhere}
+@media(max-width:860px){#early:not([hidden]){padding:72px 10px 62px}}
 </style>
 <main id="studio">
 <header><strong><span>◈</span> Orbit</strong><button id="jumpFiles">Files</button><button id="jumpLayers" hidden>Layers</button><button id="materials">Materials</button><button id="satButton" aria-expanded="false">Satellite</button><button id="share" disabled>Copy client link ↗</button>
 <button id="dockToggle" aria-expanded="true" aria-controls="dock">Hide panel</button></header>
-<div id="workspace"><section id="stage"><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
+<div id="workspace"><section id="stage"><div id="early" hidden><div id="earlyImage"></div><span id="earlyText"></span></div><div id="tileCredit" hidden></div><aside><small id="label">SAMPLE MODEL</small><b id="title">Copper weave</b><span id="quality"></span></aside><div id="cursor" hidden></div><div id="legend" hidden><b id="levelTitle"></b><div><div id="ramp"></div><div id="ticks"></div></div><select id="spacing" aria-label="DSM colour spacing"><option value="terrain">Terrain</option><option value="linear">Linear</option></select></div>
 <div id="compass" hidden><div id="dial"><div id="needle"><b id="northText">N</b></div></div><span id="northCaption">Grid north</span></div>
 <div id="distanceScale" hidden title="Approximate horizontal distance at the view centre"><span id="distanceLabel"></span><i id="distanceLine"></i></div>
 <div id="tools">
@@ -958,7 +963,7 @@ function parseFolder(s){
 }
 const projectNames=new WeakMap()
 function projectTitle(){return projectNames.get(currentFolder)||'Google Drive'}
-async function drive(folder){
+async function drive(folder,earlyId){
  if(!window.driveBrowserKey)throw Error('Drive key missing')
  const cache=new Map()
  let used=0
@@ -1033,6 +1038,7 @@ async function drive(folder){
  raw:async(fn,signal)=>{const blob=await read(fn,signal);remember(f.id,blob);return blob},
  range:async(a,b,signal=operation?.signal)=>{const r=await response('bytes='+a+'-'+b,signal);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
  stream:async()=>track(await response(),meter),read:async()=>{const m=meter,signal=operation?.signal;const blob=await track(await response(undefined,signal),m).blob();signal?.throwIfAborted();remember(f.id,blob);return blob}})
+ if(f.id===earlyId)previewFile(list.at(-1))
  }
  pageToken=data.nextPageToken
  }while(pageToken)
@@ -1498,11 +1504,11 @@ async function listModels(local,initial=false){
  let start=false
  try{
  currentFolder=local?null:parseFolder($('folder').value.trim())
- start=populate(local||await drive(currentFolder),initial)
+ start=populate(local||await drive(currentFolder,initial&&!p.has('choose')?p.get('file'):null),initial)
  if(!start&&(initial||(!model&&currentFolder))){$('label').textContent=projectTitle();$('title').textContent='Choose an output in Files'}
  }catch(e){msg.textContent=e.message;if(!model)$('title').textContent='Unable to list models'}
  finally{busyUI(false)}
- if(start)await load(initial)
+ if(start)await load(initial);else dismissPreview()
 }
 
 function originInfo(min,max,origin=min.map((v,i)=>(v+max[i])/2)){
@@ -2036,6 +2042,103 @@ function selection(){
 pick.onchange=()=>{materialOptions();if(pick.value&&!openModel.disabled)load(false);else msg.textContent='Choose a file and its material.'}
 matPick.onchange=()=>{busyUI(false);if(!openModel.disabled)load(false)}
 openModel.onclick=()=>load(false)
+let quick
+const quickCache=new Map()
+function dismissPreview(){
+ quick?.ctrl.abort();quick=null
+ $('early').hidden=true;$('earlyImage').replaceChildren()
+}
+function previewFile(file){
+ if(!/\.(tiff?|dwg|dxf)$/i.test(file.name)||file.size<500000)return
+ if(quick?.file===file)return
+ dismissPreview()
+ const ctrl=new AbortController(),signal=ctrl.signal
+ const job=quick={file,ctrl,rank:0}
+ const draw=(node,label,rank)=>{
+ if(signal.aborted||job!==quick||rank<=job.rank)return
+ job.rank=rank
+ if(innerWidth<=860)dockVisible(false)
+ $('earlyImage').replaceChildren(node)
+ $('earlyText').textContent=file.name+' · '+label+' · Loading interactive view…'
+ $('early').hidden=false
+ if(rank>1){
+ quickCache.set(file,{node,label,rank})
+ if(quickCache.size>4)quickCache.delete(quickCache.keys().next().value)
+ }
+ }
+ const cached=quickCache.get(file)
+ if(cached){draw(cached.node,cached.label,cached.rank);return}
+ const picture=async(src,label,rank)=>{
+ const img=new Image();img.referrerPolicy='no-referrer';img.alt=file.name+' preview'
+ const url=typeof src==='string'?src:URL.createObjectURL(src)
+ try{img.src=url;await img.decode();draw(img,label,rank)}finally{if(url.startsWith('blob:'))URL.revokeObjectURL(url)}
+ }
+ if(file.thumbnail)picture(file.thumbnail,'Drive preview',1).catch(()=>{})
+ if(extOf(file)==='dwg')dwgQuick(file,signal).then(blob=>blob&&picture(blob,'Saved drawing preview',3)).catch(()=>{})
+ if(/^tiff?$/.test(extOf(file))){
+ job.tif=(async()=>{
+ await library('geotiff@2.1.3/dist-browser/geotiff.js')
+ signal.throwIfAborted()
+ if(file.local)return window.GeoTIFF.fromBlob(file.blob)
+ return window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,blockSize:131072,cacheSize:160},signal)
+ })()
+ job.tif.then(async tif=>{
+ const image=await tif.getImage()
+ await quickTile(image,signal,draw)
+ }).catch(()=>{})
+ }
+}
+async function dwgQuick(file,signal){
+ let buf=await file.range(0,Math.min(file.size,262144)-1,signal)
+ let v=new DataView(buf),offset=v.getUint32(13,true)
+ if(!offset||offset>=file.size)return
+ if(offset+128>buf.byteLength){
+ buf=await file.range(offset,Math.min(file.size,offset+262144)-1,signal)
+ v=new DataView(buf);offset=0
+ }
+ const n=v.getUint8(offset+20)
+ for(let j=0;j<Math.min(16,n);j++){
+ const pos=offset+21+j*9,type=v.getUint8(pos),start=v.getUint32(pos+1,true),size=v.getUint32(pos+5,true)
+ if(![2,6].includes(type)||size<40||size>4194304||start+size>file.size)continue
+ const data=offset&&start+size<=buf.byteLength?buf.slice(start,start+size):await file.range(start,start+size-1,signal)
+ if(type===6)return new Blob([data],{type:'image/png'})
+ const bmp=new DataView(data),bits=bmp.getUint16(14,true),entries=bmp.getUint32(32,true)||(bits<=8?2**bits:0)
+ const head=new DataView(new ArrayBuffer(14))
+ head.setUint16(0,0x424d);head.setUint32(2,14+size,true);head.setUint32(10,14+bmp.getUint32(0,true)+4*entries,true)
+ return new Blob([head.buffer,data],{type:'image/bmp'})
+ }
+}
+async function quickTile(im,signal,draw){
+ const W=im.getWidth(),H=im.getHeight(),tw=im.getTileWidth(),th=im.getTileHeight()
+ const photo=im.getSamplesPerPixel()>=3,nd=im.getGDALNoData()
+ const samples=photo?[0,1,2]:[0]
+ const width=Math.min(W,Math.max(1,Math.floor(512/tw))*tw),height=Math.min(H,Math.max(1,Math.min(Math.floor(512/th),Math.floor(1600000/(width*th))))*th)
+ if(width*height>12000000)return
+ for(const [rx,ry] of [[.5,.5],[.35,.4],[.65,.6]]){
+ signal.throwIfAborted()
+ const x=Math.max(0,Math.floor((W-width)*rx/tw)*tw),y=Math.max(0,Math.floor((H-height)*ry/th)*th)
+ const w=Math.min(640,width),h=Math.min(640,height),left=x+Math.floor((width-w)/2),top=y+Math.floor((height-h)/2)
+ const vals=await im.readRasters({signal,window:[left,top,left+w,top+h],samples,interleave:true})
+ const c=document.createElement('canvas');c.width=w;c.height=h
+ const g=c.getContext('2d'),pixels=g.createImageData(w,h),out=pixels.data
+ let lo=Infinity,hi=-Infinity,valid=0
+ if(!photo)for(const z of vals)if(isFinite(z)&&z!==nd&&Math.abs(z)<100000){lo=Math.min(lo,z);hi=Math.max(hi,z)}
+ for(let i=0;i<w*h;i++){
+ let a,b,d
+ if(photo){a=vals[i*3];b=vals[i*3+1];d=vals[i*3+2];if(!(a||b||d))continue}
+ else{
+ const z=vals[i];if(!isFinite(z)||z===nd||Math.abs(z)>100000||hi<=lo)continue
+ const t=4*(z-lo)/(hi-lo),ch=k=>255*Math.max(0,Math.min(1,1.5-Math.abs(t-k)))
+ a=ch(3);b=ch(2);d=ch(1)
+ }
+ out[i*4]=a;out[i*4+1]=b;out[i*4+2]=d;out[i*4+3]=255;valid++
+ }
+ if(valid<w*h*.01)continue
+ g.putImageData(pixels,0,0)
+ draw(c,photo?'Detail crop':'Elevation crop · local colour range',2)
+ return
+ }
+}
 async function load(initial=false){
  if(busy||openModel.disabled)return
  const {file,files,material}=selection(),folder=currentFolder
@@ -2055,6 +2158,7 @@ async function load(initial=false){
  primary=file;primary.restore=initial;projectHint='';$('primaryInfo').replaceChildren()
  $('zMode').value='drape'
  const standalone=!isModel(file)
+ if(standalone)previewFile(file)
  if(['Point cloud','DSM','DTM','GeoTIFF','Orthomosaic'].includes(outputType(file)))await readCompanion(inventory,file)
  checkpoint();if(!standalone)await build(files)
  else{
@@ -2062,7 +2166,7 @@ async function load(initial=false){
  const prepared=await independent(file)
  if(prepared){model.userData.prepared=prepared;$('zMode').value='original'}
  }
- await gate();attachProject(inventory);$("jumpLayers").hidden=!project
+ await gate();dismissPreview();attachProject(inventory);$("jumpLayers").hidden=!project
  if(standalone&&project){$('layers').open=true;$('topView').click()}
  if(objects.some(o=>o.isPoints)){layer.value='height';layer.onchange();applySurvey()}
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
@@ -2085,12 +2189,12 @@ async function load(initial=false){
  if(cloudTask)queueMicrotask(()=>{if(!busy&&cloudTask)startCloud(false)})
  msg.textContent=textureWarning||(link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.')
  }catch(e){$('quality').textContent='Loading stopped';$('amount').textContent='Loading stopped';if(!model)$('title').textContent='Unable to open file';msg.textContent=e.message}
- finally{busyUI(false)}
+ finally{dismissPreview();busyUI(false)}
 }
 $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
 $('folder').oninput=()=>{stopBackground();cloudTask=null;closeDocument();forget();$('pdfList').replaceChildren();$('imageList').replaceChildren();$('chooser').hidden=true;inventory=[];renderFiles();$('outputs').replaceChildren();currentFolder=null}
 $('local').onclick=()=>$('files').click()
-$('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,range:(a,b)=>f.slice(a,b+1).arrayBuffer(),read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
+$('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,blob:f,range:(a,b)=>f.slice(a,b+1).arrayBuffer(),read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
 $('share').onclick=async()=>{
  if(link&&project&&!pdfBack){
  const hash=new URLSearchParams(link.split('#')[1])
@@ -2308,22 +2412,20 @@ function cadConvert(db,dxf){
  return {labels,layers:[...layers.values()],aci,paths,note:Object.entries(counts).map(([k,v])=>k+' '+v).join(', ')}
 }
 async function readCad(ctx,file){
- const deps=extOf(file)==='dxf'?library('dxf-parser@1.1.2/dist/dxf-parser.js'):fetch(cdn+'@mlightcad/libredwg-web@0.9.12/dist/libredwg-web.js',{signal:operation?.signal}).then(r=>r.blob()).catch(()=>{})
- const [data]=await Promise.all([rawFile(file).then(blob=>blob.arrayBuffer()),deps])
- if(ctx.staging)checkpoint()
  if(extOf(file)==='dxf'){
- await library('dxf-parser@1.1.2/dist/dxf-parser.js')
+ const [data]=await Promise.all([rawFile(file).then(blob=>blob.arrayBuffer()),library('dxf-parser@1.1.2/dist/dxf-parser.js')])
+ if(ctx.staging)checkpoint()
  return cadConvert(new window.DxfParser().parseSync(new TextDecoder().decode(data)),true)
  }
  const path=cdn+'@mlightcad/libredwg-web@0.9.12'
- const code='import {LibreDwg} from '+JSON.stringify(path+'/dist/libredwg-web.js')+';\n'+cadConvert.toString()+'\nself.onmessage=async e=>{try{const d=await LibreDwg.create('+JSON.stringify(path+'/wasm')+');const ptr=d.dwg_read_data(e.data,0);const out=cadConvert(d.convert(ptr),false);d.dwg_free(ptr);self.postMessage(out)}catch(e){self.postMessage({error:e.message})}}'
+ const code='import {LibreDwg} from '+JSON.stringify(path+'/dist/libredwg-web.js')+';\n'+cadConvert.toString()+'\nconst ready=LibreDwg.create('+JSON.stringify(path+'/wasm')+');self.onmessage=async e=>{try{const d=await ready;const ptr=d.dwg_read_data(e.data,0);const out=cadConvert(d.convert(ptr),false);d.dwg_free(ptr);self.postMessage(out)}catch(e){self.postMessage({error:e.message})}}'
  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}))
  const worker=new Worker(url,{type:'module'});ctx.workers.add(worker)
  try{return await new Promise((ok,bad)=>{
  if(ctx.staging){checkpoint();operation.signal.addEventListener('abort',()=>bad(new DOMException('Cancelled','AbortError')),{once:true})}
  worker.onmessage=e=>e.data.error?bad(Error(e.data.error)):ok(e.data)
  worker.onerror=e=>bad(Error(e.message||'DWG reader failed. Try exporting to DXF.'))
- worker.postMessage(data,[data])
+ rawFile(file).then(blob=>blob.arrayBuffer()).then(data=>{if(ctx.staging)checkpoint();worker.postMessage(data,[data])}).catch(bad)
  })}finally{ctx.workers.delete(worker);worker.terminate();URL.revokeObjectURL(url)}
 }
 let lastVector
@@ -2660,12 +2762,12 @@ async function raster(ctx,row,file,reuse=null,signal=ctx.staging?operation?.sign
  check()
  return window.GeoTIFF.fromBlob(blob)
  }
- if(!tif&&file.remote&&file.size>24000000){
+ if(!tif&&file.remote&&file.size>8000000){
  await library('geotiff@2.1.3/dist-browser/geotiff.js')
  check()
  try{
  if(ctx.staging)updateMeter(2,'Checking raster previews…')
- tif=await window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,blockSize:524288,cacheSize:96},signal)
+ tif=await ((quick?.file===file&&quick.tif)||window.GeoTIFF.fromUrl(file.remote.url,{headers:file.remote.headers,blockSize:131072,cacheSize:160},signal))
  const base=await tif.getImage()
  check()
  if(ctx.staging)updateMeter(4,'Reading overview index…')
@@ -2706,18 +2808,20 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  const midpoint=convert((left+right)/2,(bottom+top)/2)
  if(Math.abs(midpoint[0]-center[0])>Math.abs(right-left)+(max[0]-min[0])||Math.abs(midpoint[1]-center[1])>Math.abs(top-bottom)+(max[1]-min[1]))throw Error('Raster and survey extents do not overlap')
  const photo=image.getSamplesPerPixel()>=3
- const limit=photo?Math.min(renderer.capabilities.maxTextureSize,detail?4096:1024):(detail?896:320)
+ const limit=photo?Math.min(renderer.capabilities.maxTextureSize,detail?4096:640):(detail?896:256)
  const original=image,largest=Math.max(image.getWidth(),image.getHeight())
  const noData=image.getGDALNoData()
  if(ctx.staging&&!detail&&$('bar').value<10)updateMeter(8,'Selecting raster resolution…')
- const count=await tif.getImageCount()
+ const count=32
  for(let i=1;i<count;i++){
- const overview=await tif.getImage(i)
- if(ctx.staging&&!detail&&$('bar').value<25)updateMeter(8+Math.floor(i*17/count),'Reading overview '+i+' / '+(count-1))
+ let overview
+ try{overview=await tif.getImage(i)}catch{check();break}
+ if(ctx.staging&&!detail&&$('bar').value<25)updateMeter(8+Math.floor(i*17/count),'Reading overview '+i)
  check()
  if(overview.getSamplesPerPixel()!==original.getSamplesPerPixel())continue
  const span=Math.max(overview.getWidth(),overview.getHeight())
- if(span>=limit*(detail?1:.65)&&span<Math.max(image.getWidth(),image.getHeight()))image=overview
+ if(span<Math.max(image.getWidth(),image.getHeight())&&(span>=limit*(detail?1:.55)||(!detail&&image===original)))image=overview
+ if(span<=limit)break
  }
  const W=image.getWidth(),H=image.getHeight()
  const ratio=Math.min(1,limit/Math.max(W,H)),w=Math.max(2,Math.round(W*ratio)),h=Math.max(2,Math.round(H*ratio))

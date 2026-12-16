@@ -597,7 +597,7 @@ async function drive(folder){
  controller.enqueue(result.bytes)
  }}),{headers:{'Content-Type':f.mimeType}})
  }
- const read=async()=> (await response()).blob()
+ const read=async onProgress=>{const r=await response();if(!onProgress)return r.blob();let bytes=0;return new Response(r.body.pipeThrough(new TransformStream({transform(chunk,controller){bytes+=chunk.length;onProgress(bytes);controller.enqueue(chunk)}}))).blob()}
  list.push({id:f.id,path:parent.path,name:f.name,size:Number(f.size),raw:read,
  range:async(a,b)=>{const r=await response('bytes='+a+'-'+b);if(r.status!==206){await r.body.cancel();throw Error('No byte ranges')}return r.arrayBuffer()},
  stream:async()=>track(await response(),meter),read:async()=>track(await response(),meter).blob()})
@@ -990,7 +990,13 @@ $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
 $('folder').oninput=()=>{forget();$('chooser').hidden=true;inventory=[];currentFolder=null}
 $('local').onclick=()=>$('files').click()
 $('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
-$('share').onclick=async()=>{try{await navigator.clipboard.writeText(link);msg.textContent='Client link copied.'}catch{prompt('Copy this client link',link)}}
+$('share').onclick=async()=>{
+ if(link&&project){
+ const hash=new URLSearchParams(link.split('#')[1])
+ hash.set('layers',project.rows.filter(r=>r.check.checked&&r.file.id).map(r=>r.file.id).join(','))
+ link=link.split('#')[0]+'#'+hash;history.replaceState(null,'',link)
+ }
+ try{await navigator.clipboard.writeText(link);msg.textContent='Client link copied.'}catch{prompt('Copy this client link',link)}}
 
 const cdn='https://cdn.jsdelivr.net/npm/',libs=new Map()
 function library(path){
@@ -1117,7 +1123,9 @@ function attachProject(files){
  $('layerInfo').textContent=(ctx.code?'EPSG '+ctx.code:'Set the survey EPSG in Satellite for geographic layers')+' · Unreferenced CAD uses survey coordinates. Draping approximates the surface. Outside the mesh, lines use centre height.'
  for(const f of items.sort((a,b)=>a.name.localeCompare(b.name))){
  const row=makeRow(ctx,f)
- if(/\.(kml|kmz|geojson|shp|csv)$/i.test(f.name)&&f.size<10000000&&(!/\.km[lz]$/i.test(f.name)||ctx.code)){
+ const saved=activeFolder&&p.get('id')===currentFolder?.id&&p.has('layers')&&(!p.get('file')||p.get('file')===pick.value)
+ const enabled=saved?p.get('layers').split(',').includes(f.id):/\.(kml|kmz|geojson|shp|csv)$/i.test(f.name)&&f.size<10000000&&(!/\.km[lz]$/i.test(f.name)||ctx.code)
+ if(enabled){
  row.check.checked=true;row.run()
  }
  }
@@ -1316,7 +1324,7 @@ function makeRow(ctx,f,custom){
  const note=el(details,'div'),sub=el(details,'div');sub.className='sublevels'
  const group=new T.Group();ctx.root.add(group)
  const ext=extOf(f)
- const row={group,check,alpha,status,sub,note,color:({dwg:0xffce3a,dxf:0xf78025,kmz:0x38faff,kml:0x38faff,csv:0xff4d81})[ext]||0xbeff48}
+ const row={file:f,group,check,alpha,status,sub,note,color:({dwg:0xffce3a,dxf:0xf78025,kmz:0x38faff,kml:0x38faff,csv:0xff4d81})[ext]||0xbeff48}
  ctx.rows.push(row)
  alpha.oninput=()=>fade(group,alpha.value/100)
  row.run=async()=>{
@@ -1343,9 +1351,9 @@ function makeRow(ctx,f,custom){
 
 async function raster(ctx,row,file){
  await library('geotiff@2.1.3/dist-browser/geotiff.js')
- const blob=await rawFile(file)
+ const blob=file.raw?await file.raw(n=>row.status.textContent='Downloading '+Math.floor(100*n/file.size)+'%'):await rawFile(file)
  if(project!==ctx)return
- const tif=await window.GeoTIFF.fromBlob(blob,{cache:false})
+ const tif=await window.GeoTIFF.fromBlob(blob)
  let image=await tif.getImage()
  const [left,bottom,right,top]=image.getBoundingBox(),keys=image.getGeoKeys()||{}
  const code=keys.ProjectedCSTypeGeoKey||keys.GeographicTypeGeoKey

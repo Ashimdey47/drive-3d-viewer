@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 2.8</title>
+<title>Orbit • 3D model viewer · 2.8.1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -373,7 +373,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="docView" hidden><div id="docBar"><b id="docTitle"></b>
 <button id="prevPage" aria-label="Previous page">‹</button><input type="number" min="1" id="pageNumber" aria-label="Page number" value="1"><span id="pageCount"></span><button id="nextPage" aria-label="Next page">›</button>
 <button id="pdfOut" aria-label="Zoom out">−</button><button id="pdfZoom" title="Fit page">100%</button><button id="pdfIn" aria-label="Zoom in">+</button>
-<a hidden id="openDriveDoc" target="_blank" rel="noopener noreferrer">Open in Drive ↗</a><button id="pdfFull">Full screen</button><button id="pdfClose">Close PDF</button></div><div id="paper"></div></div>
+<button id="terrainDoc" type="button" hidden></button><a hidden id="openDriveDoc" target="_blank" rel="noopener noreferrer">Open in Drive ↗</a><button id="pdfFull">Full screen</button><button id="pdfClose">Close PDF</button></div><div id="paper"></div></div>
 <div id="dock" role="region" aria-label="Project panel">
 <div id="dockHead"><b>Project</b><button id="widen" aria-pressed="false">Expand panel</button><button id="hideDock" aria-label="Close project panel">×</button></div>
 <div id="dockBody">
@@ -2889,7 +2889,7 @@ async function independent(file){
 let pdfDoc=null,pdfJob=null,pdfRender=null,pdfPage=1,pdfZoom=1,pdfSerial=0,pdfBack=null,pdfTimer
 let photoView=null,photoUrl=''
 function clearPhoto(){
- $('docView').classList.remove('drivePreview');$('openDriveDoc').hidden=true;activeImage=null
+ $('docView').classList.remove('drivePreview');$('openDriveDoc').hidden=true;$('terrainDoc').hidden=true;$('terrainDoc').onclick=null;activeImage=null
  clearCopy()
  if(photoUrl)URL.revokeObjectURL(photoUrl)
  photoView=null;photoUrl=''
@@ -2965,9 +2965,36 @@ new ResizeObserver(()=>{
  clearTimeout(pdfTimer)
  if((pdfDoc||photoView)&&!busy)pdfTimer=setTimeout(()=>pageAction(pdfPage),150)
 }).observe($('paper'))
+function showDriveDocument(file,folder,oversized){
+  $('loading').hidden=true
+  const u=new URL('https://drive.google.com/file/d/'+encodeURIComponent(file.id)+'/preview')
+  if(file.resourceKey)u.searchParams.set('resourcekey',file.resourceKey)
+  const frame=document.createElement('iframe')
+  frame.title='Google Drive preview of '+file.name;frame.src=u.href
+  frame.allowFullscreen=true;frame.referrerPolicy='no-referrer'
+  frame.style.cssText='width:100%;height:100%;display:block;border:0'
+  $('paper').replaceChildren(frame)
+  $('docView').classList.add('drivePreview')
+  const a=$('openDriveDoc')
+  u.pathname=u.pathname.replace(/preview$/,'view')
+  a.href=u.href;a.hidden=false
+  $('docTitle').textContent=file.name+' · Drive preview'
+  msg.textContent=oversized?'Large image · '+(file.size/1e6).toFixed(1)+' MB · Google Drive preview':'Original download limited. Preview availability depends on Google Drive.'
+  const type=file.name.match(/\b(DSM|DTM)\b/i)?.[1].toUpperCase()
+  const options=type?inventory.filter(f=>outputType(f)===type):[]
+  if(options.length===1){
+   const b=$('terrainDoc')
+   b.textContent='Open interactive '+type;b.hidden=false
+   b.onclick=()=>{if(!busy){closeDocument();chooseType(type,options[0].id)}}
+  }
+  link=location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id})
+  history.replaceState(null,'',link);$('share').disabled=false
+  if(innerWidth<=860)dockVisible(false)
+}
 async function openDocument(file,folder){
  clearPhoto()
  const photo=outputType(file)==='Images',kind=photo?'Image':'PDF'
+ const huge=photo&&file.remote&&file.size>(lite?24000000:64000000)
  const photoCopy=photo&&file.companion&&$('preferSmall').checked?file.companion:null
  for(const id of ['pageNumber','pageCount','prevPage','nextPage'])$(id).hidden=photo
  $('pdfClose').textContent=photo?'Close image':'Close PDF'
@@ -2983,6 +3010,7 @@ async function openDocument(file,folder){
  msg.textContent='Opening '+file.name
  try{
  if(photo){
+ if(huge&&!photoCopy){showDriveDocument(file,folder,true);return}
  if(file.thumbnail){
  const thumb=new Image()
  thumb.referrerPolicy='no-referrer';thumb.alt=file.name+' preview'
@@ -3030,22 +3058,7 @@ async function openDocument(file,folder){
  }catch(e){
  $('loading').hidden=true
  if(folder&&file.remote&&e.download&&serial===pdfSerial&&!operation?.signal.aborted){
-  const u=new URL('https://drive.google.com/file/d/'+encodeURIComponent(file.id)+'/preview')
-  if(file.resourceKey)u.searchParams.set('resourcekey',file.resourceKey)
-  const frame=document.createElement('iframe')
-  frame.title='Google Drive preview of '+file.name;frame.src=u.href
-  frame.allowFullscreen=true;frame.referrerPolicy='no-referrer'
-  frame.style.cssText='width:100%;height:100%;display:block;border:0'
-  $('paper').replaceChildren(frame)
-  $('docView').classList.add('drivePreview')
-  const a=$('openDriveDoc')
-  u.pathname=u.pathname.replace(/preview$/,'view')
-  a.href=u.href;a.hidden=false
-  $('docTitle').textContent=file.name+' · Drive preview'
-  msg.textContent='Original download limited. Preview availability depends on Google Drive.'
-  link=location.href.split('#')[0]+'#'+new URLSearchParams({...folder,file:file.id})
-  history.replaceState(null,'',link);$('share').disabled=false
-  if(innerWidth<=860)dockVisible(false)
+  showDriveDocument(file,folder,false)
  }else{
   msg.textContent=e.message
   $('paper').textContent=e.name==='PasswordException'?'Password-protected PDF. Use an unlocked copy.':kind+' unavailable. '+e.message

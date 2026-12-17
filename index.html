@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 2.8.1</title>
+<title>Orbit • 3D model viewer · 2.9</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -65,7 +65,13 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #sources #folder{flex:1;min-width:0}
 #sources #chooser{padding:7px;gap:6px;margin:7px 0}
 #sources #chooser label{font-size:12px;flex-basis:175px}
-#sources #local{margin-top:6px}
+#localSources{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:9px 0 5px}
+#studio #dock #localSources button{margin:0;min-height:40px;padding:6px;font-size:12px;line-height:1.25}
+#studio #dock #localSources #openDirectory{color:var(--mint);border:1px solid #458879;background:#173631}
+#studio #dock #localSources button:disabled{opacity:.5}
+#studio #dock #localSources #openDirectory:hover{background:#235347}
+#localSources svg{vertical-align:middle;margin-right:4px}
+#studio #dock #outputHint{overflow-wrap:anywhere}
 #inventory{margin:7px 0 0;padding:0}
 #filterFiles{width:100%;margin:6px 0}
 #fileRows{max-height:32vh;overflow:auto}
@@ -378,9 +384,10 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="dockHead"><b>Project</b><button id="widen" aria-pressed="false">Expand panel</button><button id="hideDock" aria-label="Close project panel">×</button></div>
 <div id="dockBody">
 <details id="sources" open><summary>Open an output</summary><form id="form"><input id="folder" aria-label="Google Drive folder link" placeholder="Paste a Google Drive folder link" required><button id="go">Scan folder</button></form>
-<p id="outputHint">Scan a Drive folder or choose local files to see available outputs.</p><div id="outputs"></div><div id="pdfList" hidden></div><div id="imageList" hidden></div><div id="chooser" hidden><label>Selected file<select id="modelPick" aria-label="Selected file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Open file</button></div>
+<div id="localSources"><button type="button" id="openDirectory"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20"/></svg>Open local folder</button><button type="button" id="local">Choose files</button></div>
+<p id="outputHint">Open a folder with its subfolders, or choose individual files. Local files stay on this device.</p><div id="outputs"></div><div id="pdfList" hidden></div><div id="imageList" hidden></div><div id="chooser" hidden><label>Selected file<select id="modelPick" aria-label="Selected file"></select></label><label id="matField" hidden>Material file<select id="matPick" aria-label="Material file"></select></label><button id="openModel" disabled>Open file</button></div>
 
-<button id="local">Preview local files</button>
+
 <details id="inventory" hidden><summary id="fileCount">Project files</summary><input id="filterFiles" type="search" placeholder="Find a file or folder" aria-label="Find a project file"><div id="fileRows"></div></details>
 </details>
 <details id="previewBox">
@@ -429,6 +436,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 </div>
 <details id="guide"><summary>Viewer guide</summary><footer>Click a feature to inspect it · Drag to rotate · Scroll or pinch to zoom · Right-drag to pan</footer>
 <input type="file" multiple hidden id="files" accept=".pdf,.las,.xyz,.pts,.pcd,.kmz,.kml,.shp,.shx,.dbf,.zip,.geojson,.dwg,.dxf,.tif,.tiff,.csv,.prj,.wkt,.glb,.gltf,.bin,.3ds,.ply,.fbx,.stl,.obj,.mtl,.png,.jpg,.jpeg,.webp">
+<input id="directoryFiles" type="file" webkitdirectory directory multiple hidden aria-label="Local project folder">
 <details><summary>Automatic satellite location</summary><p>Orbit reads EPSG codes and WGS 84 UTM zones from OBJ comments and matching projection files such as terrain.prj or terrain.wkt. Use absolute easting and northing coordinates. If the projection is missing, choose the source system, UTM zone and hemisphere under Satellite and select Use model centre. Orbit remembers this setting for that Drive folder and model centre. Copy the updated link to share it. Local offsets need to be applied before export.</p></details><details><summary>DSM colours</summary><p>Terrain spacing spreads the middle 96% of sampled vertex elevations over the central six colour intervals. The end intervals include the minimum and maximum. Linear spacing uses equal elevation steps. Values are in the selected source unit.</p></details><details><summary>How to measure</summary><p>Choose Distance, Plan area or Angle under Navigate. Tap the model to place points. Area closes automatically. Trace the boundary in order. Drag to orbit. Choose the source unit used at export. The default assumes metres. Horizontal measurements use the selected viewer axis after orientation. Preview estimates depend on mesh accuracy and point placement.</p></details><details><summary>How to share a model</summary><p>Paste the folder link, click List models and choose an OBJ, GLB, glTF, FBX, STL, PLY or 3DS file. Choose its material if needed, then click Load model. Include its MTL, BIN and JPG, PNG or WebP files where applicable. Match the texture filenames in the MTL. Use “Anyone with the link” with viewer access and downloads allowed only for work you can share publicly by link. Anyone with your client link can retrieve the source files. Check the preview and copy the client link. The link opens the chosen file directly.</p></details>
 </details>
 </div></div></div>
@@ -1523,7 +1531,8 @@ function parseFolder(s){
  return {id,resourceKey:u.searchParams.get('resourcekey')||''}
 }
 const projectNames=new WeakMap()
-function projectTitle(){return projectNames.get(currentFolder)||'Google Drive'}
+let localTitle=''
+function projectTitle(){return localTitle||projectNames.get(currentFolder)||'Google Drive'}
 function driveFailure(status,body,name){
  const err=body?.error||{}
  const reasons=[...(err.errors||[]),...(err.details||[])].map(e=>e.reason).filter(r=>typeof r==='string'&&/^[a-zA-Z0-9_]{1,64}$/.test(r))
@@ -1645,6 +1654,41 @@ async function drive(folder,earlyId){
  }
  await lookup
  return list
+}
+// Resolve a companion inside the chosen project, without requesting an external URL.
+function assetPath(dir,request){
+ const parts=[]
+ let name=request.trim().replace(/^["']|["']$/g,'')
+ try{name=decodeURIComponent(name)}catch{}
+ for(const part of (dir+name).replace(/\\/g,'/').split('/')){
+  if(!part||part==='.')continue
+  if(part==='..')parts.pop()
+  else parts.push(part)
+ }
+ return parts.join('/').toLowerCase()
+}
+function resolveAsset(list,request,...dirs){
+ const name=textureKey(request)
+ let candidates=list.filter(f=>base(f.name)===name)
+ if(!candidates.length&&name.startsWith('-'))candidates=list.filter(f=>name.endsWith(' '+base(f.name)))
+ if(candidates.length===1)return candidates[0]
+ for(const dir of dirs){
+  const path=assetPath(dir||'',request)
+  const matches=candidates.filter(f=>((f.path||'')+f.name).toLowerCase()===path)
+  if(matches.length===1)return matches[0]
+ }
+ return null
+}
+function textureFiles(files,source,mtl,obj){
+ const refs=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>/^(?:map_\w+|bump|norm|disp|decal)\s/i.test(s))
+ const images=files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name))
+ const result=new Set()
+ for(const line of refs){
+  const path=line.replace(/^\S+\s+/,'').trim()
+  const f=resolveAsset(images,path,mtl?.path,obj?.path)
+  if(f)result.add(f)
+ }
+ return [...result]
 }
 function textureKey(path){
  let name=path.trim()
@@ -2104,12 +2148,12 @@ async function other(file,files,kind){
  }
  targetFiles([file,...needed])
  for(const f of needed){
- const url=await imageURL(f);urls.set(base(f.name),url);owned.add(url)
+ const url=await imageURL(f);urls.set(f,url);owned.add(url)
  }
  }
  manager.setURLModifier(s=>{
  if(s.startsWith('data:')||s.startsWith('blob:'+location.origin+'/'))return s
- const url=urls.get(base(decodeURIComponent(s)))
+ const url=urls.get(resolveAsset([...needed],s,file.path))
  if(!url)throw Error('Missing linked file: '+base(s))
  return url
  })
@@ -2156,7 +2200,7 @@ async function build(files){
  const models=files.filter(f=>/\.(obj|glb|gltf|stl|ply|fbx|3ds)$/i.test(f.name))
  if(models.length!==1)throw Error('Select one model (OBJ, GLB, glTF, STL, PLY, FBX or 3DS) with its companion files.')
  if(!/\.obj$/i.test(models[0].name))targetFiles(files.filter(f=>f===models[0]||(/\.(gltf|glb|fbx|3ds)$/i.test(models[0].name)&&/\.(png|jpe?g|webp|bin)$/i.test(f.name))))
- if(!/\.obj$/i.test(models[0].name))return other(models[0],files,files[0].local?'LOCAL PREVIEW':projectTitle())
+ if(!/\.obj$/i.test(models[0].name))return other(models[0],files,projectTitle())
  const one=ext=>{
  const matches=files.filter(f=>base(f.name).endsWith(ext))
  if(matches.length!==1)throw Error('Select exactly one '+ext+' file together with the other model files.')
@@ -2173,18 +2217,19 @@ async function build(files){
  try{
  checkpoint()
  const source=(await material.text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,prefix,path)=>prefix+path.trim().replace(/"([^"]+)"|'([^']+)'/g,'$1$2').replace(/\\ /g,' ').replace(/%20/gi,' '))
- targetFiles([obj,mtl,...files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))])
+ const images=textureFiles(files,source,mtl,obj)
+ targetFiles([obj,mtl,...images])
  if(ranged){
  const result=await job
  if(result.error)throw result.error
  await gate();if(draft)$('title').textContent='Preparing mobile textures…'
  }
- for(const f of files.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name)&&source.toLowerCase().includes(base(f.name)))){
- if(urls.has(base(f.name)))throw Error('Duplicate texture name: '+f.name)
- urls.set(base(f.name),await imageURL(f,files.filter(a=>/\.(png|jpe?g|webp)$/i.test(a.name)&&source.toLowerCase().includes(base(a.name))).length))
+ for(const f of images){
+ urls.set(f,await imageURL(f,images.length))
+
  }
  manager.setURLModifier(s=>{
- const name=textureKey(s),url=urls.get(name)
+ const name=textureKey(s),url=urls.get(resolveAsset(images,s,mtl.path,obj.path))
  if(url)return url
  textureWarning='Missing texture: '+name+'. Showing available geometry.'
  return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
@@ -2217,7 +2262,7 @@ async function build(files){
  if(failed){textureWarning='A texture could not be decoded. Showing available geometry.';group.traverse(o=>{for(const m of [].concat(o.material||[]))if(m.map&&!m.map.image)m.map=null})}
  group.traverse(o=>{for(const m of [].concat(o.material||[]))m.side=T.DoubleSide})
  updateMeter(97,'Preparing materials…')
- show(group,obj.name,files[0].local?'LOCAL PREVIEW':projectTitle())
+ show(group,obj.name,projectTitle())
  if(lite&&obj.size>100000000)$('quality').textContent='Simplified 3D · approximate measurements'
  }finally{await job;dropDraft();if(model)model.visible=true;urls.forEach(url=>URL.revokeObjectURL(url))}
 }
@@ -2252,7 +2297,7 @@ function busyUI(state){
  if(pdfBack)closeDocument()
  else{
  if(model)model.visible=true
- $('label').textContent=currentFolder?projectTitle():'Orbit'
+ $('label').textContent=currentFolder||localTitle?projectTitle():'Orbit'
  $('title').textContent='Opening cancelled'
  $('quality').textContent=''
  }
@@ -2262,7 +2307,7 @@ function busyUI(state){
  }
  busy=state
  for(const b of $('outputs').children)b.disabled=state
- for(const id of ['folder','go','local','modelPick','matPick','openModel'])$(id).disabled=state
+ for(const id of ['folder','go','local','openDirectory','modelPick','matPick','openModel'])$(id).disabled=state
  if(!state)openModel.disabled=!pick.value||(!$('matField').hidden&&!matPick.value)
 }
 function forget(){
@@ -2280,7 +2325,8 @@ function materialOptions(preferred){
  const same=materials.filter(x=>x.path===f.path&&base(x.name)===base(f.name).replace(/\.obj$/,'.mtl'))
  for(const m of materials)matPick.add(new Option((m.path||"")+m.name,m.id))
  matPick.add(new Option('No material','-'))
- matPick.value=preferred??(same.length===1?same[0].id:materials.length===1?materials[0].id:'')
+ const nearby=materials.filter(x=>x.path===f.path)
+ matPick.value=preferred??(same.length===1?same[0].id:nearby.length===1?nearby[0].id:materials.length===1?materials[0].id:'')
  }
  openModel.disabled=!f||!!(use&&!matPick.value)
 }
@@ -2378,10 +2424,16 @@ function previewName(file){
  return file.name+'.'+file.size+'.orbit.'+ext
 }
 function pairPreviews(files){
+ const byPath=new Map()
+ for(const f of files){
+  const key=(f.path||"")+f.name
+  if(!byPath.has(key))byPath.set(key,[])
+  byPath.get(key).push(f)
+ }
  const matched=new Set()
  for(const f of files){
   if(!/\.(?:tiff?|obj|jpe?g|png)$/i.test(f.name)||/\.orbit\.(?:tif|glb|jpg)$/i.test(f.name))continue
-  const candidates=files.filter(g=>g.path===f.path&&g.name===previewName(f)&&g.size<=(extOf(f)==='obj'?50331648:12000000))
+  const candidates=(byPath.get((f.path||"")+previewName(f))||[]).filter(g=>g.path===f.path&&g.name===previewName(f)&&g.size<=(extOf(f)==='obj'?50331648:12000000))
   if(candidates.length===1){f.companion=candidates[0];matched.add(f.companion)}
  }
  return files.filter(f=>!matched.has(f))
@@ -2444,8 +2496,10 @@ function populate(files,initial){
  $('pdfList').replaceChildren();$('imageList').replaceChildren();pdfFolder(false)
  for(const type of Object.keys(docLists)){
  const docs=files.filter(x=>outputType(x)===type).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+ const counts=new Map()
+ for(const doc of docs)counts.set(doc.name,(counts.get(doc.name)||0)+1)
  for(const f of docs){
- const duplicate=docs.some(x=>x!==f&&x.name===f.name)
+ const duplicate=counts.get(f.name)>1
  const b=el($(docLists[type]),'button',(duplicate?(f.path||''):'')+f.name);b.type='button';b.title=(f.path||'')+f.name;b.dataset.format=extOf(f).toUpperCase();b.setAttribute('aria-label',b.textContent);b.onclick=()=>chooseType(type,f.id)
  }
  }
@@ -2461,7 +2515,7 @@ function populate(files,initial){
  }
  }
  if(!found.length)throw Error('No supported outputs found. Use PDF, PNG, JPG, OBJ, GeoTIFF, LAS, PLY, XYZ, PCD, KML, SHP or CAD files.')
- $('outputHint').textContent='Choose an output. Only your selection and its supporting files will load.'
+ $('outputHint').textContent=localTitle?localTitle+' · '+files.length+' local files · Select an output below.': 'Choose an output. Only your selection and its supporting files will load.'
  msg.textContent='Select an output to open it.'
  if(wanted&&lite&&(interrupted(wanted.id)||(extOf(wanted)==='obj'&&wanted.size>100000000&&performance.getEntriesByType('navigation')[0]?.type==='reload'))){
  chooseType(outputType(wanted),wanted.id,true)
@@ -2475,11 +2529,19 @@ function populate(files,initial){
  if(initial&&p.get('file'))msg.textContent='Linked file unavailable. Choose an available output.'
  return false
 }
-async function listModels(local,initial=false){
+async function listModels(local,initial=false,folderTitle=''){
  if(busy)return
  if(pdfBack)closeDocument()
  stopBackground();cloudTask=null;clearGrids();lastVector=null
  if(!initial)forget()
+ if(local||localTitle){
+  toggleMap(false);disposeProject();releaseModel();resetMeasure();clearCopy()
+  $('jumpLayers').hidden=true;$('legend').hidden=true;$('quality').textContent=''
+  $('primaryInfo').replaceChildren();$('gis').hidden=true;primary=null;pendingLayers.clear()
+  quickCache.clear();fullSources.clear();dismissPreview()
+ }
+ localTitle=local?folderTitle:''
+ inventory=[]
  $('chooser').hidden=true
  $('inventory').hidden=true
  $('outputs').replaceChildren();$('pdfList').replaceChildren();$('imageList').replaceChildren()
@@ -2489,7 +2551,7 @@ async function listModels(local,initial=false){
  try{
  currentFolder=local?null:parseFolder($('folder').value.trim())
  start=populate(local||await drive(currentFolder,initial&&!p.has('choose')?p.get('file'):null),initial)
- if(!start&&(initial||(!model&&currentFolder))){$('label').textContent=projectTitle();$('title').textContent='Choose an output in Files'}
+ if(!start&&(initial||local||(!model&&currentFolder))){$('label').textContent=projectTitle();$('title').textContent='Choose an output in Files'}
  }catch(e){msg.textContent=e.message;if(!model)$('title').textContent='Unable to list models'}
  finally{busyUI(false)}
  if(start)await load(initial);else{
@@ -2514,7 +2576,7 @@ function framed(file,group,geo,placeholder=false){
  const size=geo.max.map((x,i)=>Math.max(.01,x-geo.min[i]))
  root.userData.frame=new T.Box3().setFromCenterAndSize(new T.Vector3(),new T.Vector3(size[0],size[2],size[1]))
  }
- show(root,file.name,currentFolder?projectTitle():outputType(file))
+ show(root,file.name,currentFolder||localTitle?projectTitle():outputType(file))
 }
 function lasProjection(v){
  const codes=new Set(),decoder=new TextDecoder()
@@ -3071,7 +3133,7 @@ function selection(){
  const file=inventory.find(x=>x.id===pick.value)
  if(!file)throw Error('Select a file first.')
  const material=$('matField').hidden?'':matPick.value
- const files=inventory.filter(f=>isModel(f)?f===file:/\.mtl$/i.test(f.name)?f.id===material:f.path===file.path)
+ const files=inventory.filter(f=>isModel(f)?f===file:/\.mtl$/i.test(f.name)?f.id===material:f.path===file.path||file.local&&/\.(png|jpe?g|webp|bin)$/i.test(f.name))
  return {file,files,material}
 }
 pick.onchange=()=>{materialOptions();if(pick.value&&!openModel.disabled)load(false);else msg.textContent='Choose a file and its material.'}
@@ -3189,7 +3251,7 @@ async function load(initial=false){
  disposeProject();$('jumpLayers').hidden=true
  if(lite){releaseModel();resetMeasure();$('legend').hidden=true}
  if(!initial){clearPin();toggleMap(false)}
- $('label').textContent=folder?projectTitle():'Local preview'
+ $('label').textContent=projectTitle()
  $('title').textContent=file.name;$('quality').textContent='Loading…'
  $('go').disabled=$('local').disabled=$('share').disabled=true
  msg.textContent='Opening model and textures…'
@@ -3251,8 +3313,51 @@ async function load(initial=false){
 }
 $('form').onsubmit=e=>{e.preventDefault();listModels(null)}
 $('folder').oninput=()=>{stopBackground();cloudTask=null;closeDocument();forget();$('pdfList').replaceChildren();$('imageList').replaceChildren();$('chooser').hidden=true;inventory=[];renderFiles();$('outputs').replaceChildren();currentFolder=null}
+function localEntry(blob,id,path){
+ return {id:'local-'+id,name:blob.name,path,size:blob.size,local:true,blob,
+  range:async(a,b,signal)=>{await gate(signal);return blob.slice(a,b+1).arrayBuffer()},
+  read:async()=>{await gate();if(meter&&operation)countBytes(meter,blob.size);return blob}
+ }
+}
+function indexLocalFiles(selected,folderMode){
+ const entries=[],extensions=new Set($('files').accept.toLowerCase().split(','))
+ let root=''
+ for(const blob of selected){
+  const segments=(folderMode&&blob.webkitRelativePath||blob.name).replace(/\\/g,'/').split('/')
+  if(segments.length>1){
+   if(!root)root=segments[0]
+   if(segments[0]===root)segments.shift()
+  }
+  if(segments.some(s=>!s||s.startsWith('.')||s==='__MACOSX'))continue
+  if(!extensions.has('.'+extOf(blob)))continue
+  segments.pop()
+  entries.push(localEntry(blob,entries.length,segments.length?segments.join('/')+'/':''))
+ }
+ return {entries,root}
+}
+function openLocal(input,folderMode){
+ if(!input.files?.length||busy)return
+ const {entries,root}=indexLocalFiles(input.files,folderMode)
+ input.value=''
+ if(!entries.some(f=>outputType(f))){
+  $('outputHint').textContent='No supported survey files found. Choose a different folder or select individual files.'
+  return
+ }
+ $('folder').value=''
+ listModels(entries,false,root||'Local files')
+}
 $('local').onclick=()=>$('files').click()
-$('files').onchange=e=>{if(e.target.files.length)listModels([...e.target.files].map((f,i)=>({id:'local-'+i,name:f.name,size:f.size,local:true,blob:f,range:(a,b)=>f.slice(a,b+1).arrayBuffer(),read:async()=>{countBytes(meter,f.size);return f}})));e.target.value=''}
+$('openDirectory').onclick=()=>{
+ const picker=$('directoryFiles')
+ if('webkitdirectory' in picker)picker.click()
+ else{
+  $('outputHint').textContent='This browser only offers individual files. Select the model, materials and textures together.'
+  $('files').click()
+ }
+}
+$('directoryFiles').onchange=e=>openLocal(e.target,true)
+$('files').onchange=e=>openLocal(e.target,false)
+
 $('share').onclick=async()=>{
  if(link&&project&&!pdfBack&&new URLSearchParams(link.split('#')[1]).has('file')){
  const hash=new URLSearchParams(link.split('#')[1])
@@ -3956,7 +4061,7 @@ async function texturedOverlay(ctx,row,f,blob,signal,guard){
  const local=list.filter(a=>(a.path||'')===path)
  return local.length===1?local[0]:list.length===1?list[0]:null
  }
- const mtl=choose(candidates.filter(a=>base(a.name)===lib),dir)||choose(candidates.filter(a=>base(a.name)===stem+'.mtl'),dir)||choose(candidates.filter(a=>(a.path||'')===dir),dir)
+ const mtl=resolveAsset(candidates,head.match(/^[ \t]*mtllib[ \t]+(.+)$/im)?.[1]||'',dir)||choose(candidates.filter(a=>base(a.name)===lib),dir)||choose(candidates.filter(a=>base(a.name)===stem+'.mtl'),dir)||choose(candidates.filter(a=>(a.path||'')===dir),dir)
  const manager=new T.LoadingManager(),urls=new Map(),details=new Map()
  let issue='',done
  const ready=new Promise(ok=>done=ok)
@@ -3966,24 +4071,24 @@ async function texturedOverlay(ctx,row,f,blob,signal,guard){
  row.status.textContent='Reading materials…';reportLayer(row,58,'Reading materials')
  const source=mtl?(await (await read(mtl)).text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,p,s)=>p+s.trim().replace(/["']/g,'').replace(/\\ /g,' ').replace(/%20/gi,' ').replace(/\\/g,'/')):''
  guard()
- const images=ctx.files.filter(a=>/\.(jpe?g|png|webp)$/i.test(a.name))
- const matches=images.filter(a=>source.toLowerCase().includes(base(a.name)))
+ const matches=textureFiles(ctx.files,source,mtl,f)
+
  let textureIndex=0
- const uniqueImages=new Set(matches.map(a=>base(a.name)))
- for(const name of uniqueImages){
- const parts=matches.filter(a=>base(a.name)===name)
- const image=choose(parts,mtl?.path||dir)||choose(parts,dir)
- if(!image){issue='Ambiguous texture '+name;continue}
+ const uniqueImages=new Set(matches)
+ for(const image of uniqueImages){
+
+
+
  guard()
  row.status.textContent='Loading '+image.name
  const tex=await textureBlob({...image,signal,overlay:true,name:image.name,read:()=>read(image,n=>reportLayer(row,60+16*(textureIndex+n/image.size)/uniqueImages.size,'Loading textures'))},uniqueImages.size)
  textureIndex++
  guard()
- const url=URL.createObjectURL(tex);urls.set(name,url)
+ const url=URL.createObjectURL(tex);urls.set(image,url)
  if(previewSource.has(tex))details.set(url,previewSource.get(tex))
  }
  manager.setURLModifier(path=>{
- const url=urls.get(textureKey(path))
+ const url=urls.get(resolveAsset(matches,path,mtl?.path,dir))
  if(url)return url
  issue='Missing texture '+textureKey(path)
  return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
@@ -5015,6 +5120,6 @@ if(p.get('id')){
  listModels(null,true)
 }else{
  $('label').textContent='ORBIT';$('title').textContent='Choose an output'
- msg.textContent=window.driveBrowserKey?'Scan a Drive folder or open local files, then choose an output.':'Try the sample or preview local files. Google Drive setup is pending.'
+ msg.textContent='Open a local folder, choose files or scan a Google Drive link.'
 }
 </script></html>

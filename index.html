@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit • 3D model viewer · 2.9</title>
+<title>Orbit • 3D model viewer · 2.9.1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172e2b;font:15px/1.5 system-ui}main,header{width:min(1120px,92%);margin:auto}header,footer,form,nav{display:flex;align-items:center;gap:9px}header,footer{justify-content:space-between;padding:20px 0}strong{font-size:24px;letter-spacing:-1px}strong span{color:#09836e}button,input{font:inherit;border:1px solid #ccd5cf;border-radius:10px;background:white;color:inherit;padding:11px 16px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e2f4ea}button:disabled{opacity:.45;cursor:default}form{margin:12px 0}input{flex:1;min-width:0}form button{background:#116354;color:white}form button:hover{background:#134d43}p,footer{font-size:14px;color:#53645e}section{position:relative;height:clamp(350px,62vh,800px);border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#354a50,#14262c 80%);color:white}canvas{display:block;width:100%;height:100%}aside,nav{position:absolute;left:20px;top:18px}aside{pointer-events:none;max-width:90%;overflow-wrap:anywhere}small{display:block;color:#89e4c7;letter-spacing:2px;font-weight:bold;margin-bottom:4px}nav{top:auto;bottom:16px;left:50%;transform:translateX(-50%)}nav button{white-space:nowrap;background:#20353cde;border-color:#65767a;padding:9px 13px}nav button:hover,nav button[aria-pressed=true]{background:#427568}#msg{min-height:22px}a{color:inherit} @media(max-width:600px){form{flex-wrap:wrap}input{flex-basis:100%}form button{flex:1}footer{flex-wrap:wrap}nav{gap:4px}nav button{padding:9px}header{padding:12px 0}}
 
@@ -419,7 +419,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <details id="googleSettings"><summary>Google satellite background</summary>
 <p>Uses Google Maps Platform Map Tiles API. Tile requests can incur charges. Use a browser key restricted to Map Tiles API and this website. The key stays in this tab.</p>
 <input id="tileKey" aria-label="Restricted Map Tiles key" type="password" placeholder="Map Tiles browser key" autocomplete="off"><button id="enableTiles">Load satellite tiles</button><span id="tileNote"></span></details>
-<div class="help">Tick a layer to load it from Drive. Drag its slider to change opacity. Use the arrow beside a layer to inspect its contents. DWG geometry uses <a href="https://github.com/mlightcad/libredwg-web" target="_blank" rel="noopener">LibreDWG Web</a>. Verify position and units before using overlays for engineering decisions.</div>
+<div class="help">Tick a layer to load it from the project. Drag its slider to change opacity. Use the arrow beside a layer to inspect its contents. DWG geometry uses <a href="https://github.com/mlightcad/libredwg-web" target="_blank" rel="noopener">LibreDWG Web</a>. Verify position and units before using overlays for engineering decisions.</div>
 </details>
 <details id="materialGroup" open><summary>Materials &amp; textures</summary><div id="panel"><div id="swatches"></div></div>
 </details>
@@ -1436,10 +1436,12 @@ function countBytes(m,bytes){
  if(m!==meter)return
  m.loaded+=bytes
  if(!m.total)return
- const pct=Math.min(94,Math.floor(94*m.loaded/m.total))
+ const weight=m.localMesh?90:94
+ const pct=Math.min(weight,Math.floor(weight*m.loaded/m.total))
  if(pct===m.last)return
  m.last=pct
  const mb=n=>(n/1e6).toFixed(1)
+ if(m.localMesh){updateMeter(pct,'Building model · '+mb(m.loaded)+' / '+mb(m.total)+' MB');return}
  updateMeter(pct,m.loaded>=m.total?'Preparing 3D view…':mb(m.loaded)+' / '+mb(m.total)+' MB')
 }
 function track(response,m){
@@ -1981,11 +1983,11 @@ function dropDraft(){
  if(!draft)return
  scene.remove(draft);draft.geometry.dispose();draft.material.dispose();draft=null;dirty=true
 }
-function preview(pos,n){
+function preview(pos,n,paged=lite){
  if(n<1500||performance.now()-lastDraft<450)return
  lastDraft=performance.now()
  const stride=Math.max(1,Math.ceil(n/80000)),data=new Float32Array(Math.ceil(n/stride)*3)
- for(let i=0,j=0;i<n;i+=stride){const p=lite?pos[i>>>16]:pos,k=3*(lite?i&65535:i);data[j++]=p[k];data[j++]=p[k+1];data[j++]=p[k+2]}
+ for(let i=0,j=0;i<n;i+=stride){const p=paged?pos[i>>>16]:pos,k=3*(paged?i&65535:i);data[j++]=p[k];data[j++]=p[k+1];data[j++]=p[k+2]}
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.computeBoundingBox()
  const box=geo.boundingBox,size=box.getSize(new T.Vector3()),r=size.length()/2
@@ -2001,7 +2003,8 @@ function preview(pos,n){
  }else{draft.geometry.dispose();draft.geometry=geo}
  dirty=true
 }
-async function largeMesh(blob,total,overlay){
+async function largeMesh(blob,total,overlay,localMeter){
+ const paged=lite||!!localMeter
  // Merge nearby positions on large mobile previews. Keep each surviving
 // corner's original texture coordinates so separate UV islands stay separate.
  const reduce=lite&&total>100000000
@@ -2028,12 +2031,12 @@ async function largeMesh(blob,total,overlay){
  }
 
  // Keep source arrays separate. A vertex may occur at several UV seams.
- let pos=lite?[]:new Float32Array(3*524288),uv=lite?[]:new Float32Array(2*524288)
+ let pos=paged?[]:new Float32Array(3*524288),uv=paged?[]:new Float32Array(2*524288)
  let meshBytes=0
  function page(list,i,stride){
   const block=i>>>16
   if(!list[block]){
-   if(pos.length*786432+uv.length*524288>92000000)throw Error('Too many source vertices for mobile. Use a simplified OBJ.')
+   if(lite&&pos.length*786432+uv.length*524288>92000000)throw Error('Too many source vertices for mobile. Use a simplified OBJ.')
    list[block]=new Float32Array(stride*65536)
   }
   return list[block]
@@ -2060,37 +2063,74 @@ async function largeMesh(blob,total,overlay){
  function vertex(s,rep){
  const slash=s.indexOf('/'),v=parseInt(s,10),t=slash<0?0:parseInt(s.slice(slash+1),10)||0
  const i=rep??(v<0?nv+v:v-1),j=t<0?nt+t:t-1
+ put(i,j)
+ }
+ function put(i,j){
  if(!(i>=0&&i<nv)||j>=nt||j< -1)throw Error('Invalid OBJ face index near triangle '+(faces+1))
  const k=i&131071
  if(slot[k]&&vp[k]===i&&vt[k]===j){indices[count++]=slot[k]-1;return}
  vp[k]=i;vt[k]=j;slot[k]=used+1
  const off=used*3
- const p=lite?pos[i>>>16]:pos,tuv=lite?uv[j>>>16]:uv,a=(lite?i&65535:i)*3,b=(lite?j&65535:j)*2
+ const p=paged?pos[i>>>16]:pos,tuv=paged?uv[j>>>16]:uv,a=(paged?i&65535:i)*3,b=(paged?j&65535:j)*2
  xyz[off]=p[a];xyz[off+1]=p[a+1];xyz[off+2]=p[a+2]
  tex[used*2]=j<0?0:tuv[b];tex[used*2+1]=j<0?0:tuv[b+1]
  if(j>=0)mapped=true
  indices[count++]=used++
  }
- let previous=0
+ // Parse the common triangle form directly, without splitting every face into strings.
+ const corners=new Int32Array(6)
+ function triangle(line){
+  let k=1
+  for(let c=0;c<6;c+=2){
+   while(k<line.length&&line.charCodeAt(k)<=32)k++
+   let v=0,t=0
+   while(k<line.length){
+    const d=line.charCodeAt(k)-48
+    if(d<0||d>9)break
+    v=v*10+d;k++
+   }
+   if(!v||v>nv)return false
+   if(line.charCodeAt(k)===47){
+    k++
+    while(k<line.length){
+     const d=line.charCodeAt(k)-48
+     if(d<0||d>9)break
+     t=t*10+d;k++
+    }
+    if(t>nt)return false
+    if(line.charCodeAt(k)===47)while(k<line.length&&line.charCodeAt(k)>32)k++
+   }
+   if(k<line.length&&line.charCodeAt(k)>32)return false
+   corners[c]=v-1;corners[c+1]=t-1
+  }
+  while(k<line.length&&line.charCodeAt(k)<=32)k++
+  if(k!==line.length)return false
+  if(used+3>limit||count+3>indices.length)flush()
+  put(corners[0],corners[1]);put(corners[2],corners[3]);put(corners[4],corners[5])
+  faces++
+  return true
+ }
+ let previous=0,processed=0
  for await(const chunk of (blob[Symbol.asyncIterator]?blob:chunks(blob))){
  const lines=chunk.lines
  for(const raw of lines){
  const line=raw.trim()
  if(line.startsWith('#')){if(!overlay)geoHeader(line);continue}
+ if(localMeter&&!reduce&&line[0]==='f'&&line.charCodeAt(1)<=32&&triangle(line))continue
  if(!/^(v|vt|f|usemtl)\s/.test(line))continue
  const a=line.split(/\s+/)
  if(a[0]==='v'){
  if(!origin)origin=a.slice(1,4).map(Number)
- if(!lite&&nv*3>=pos.length)pos=grow(pos)
- const pv=lite?page(pos,nv,3):pos
+ if(!paged&&nv*3>=pos.length)pos=grow(pos)
+ const pv=paged?page(pos,nv,3):pos
  for(let k=0;k<3;k++){
- const value=pv[(lite?nv&65535:nv)*3+k]=+a[k+1]-origin[k]
+ const value=pv[(paged?nv&65535:nv)*3+k]=+a[k+1]-origin[k]
  if(reduce){low[k]=Math.min(low[k],value);high[k]=Math.max(high[k],value)}
  }
  nv++
  }else if(a[0]==='vt'){
- if(!lite&&nt*2>=uv.length)uv=grow(uv)
- const tv=lite?page(uv,nt,2):uv,idx=(lite?nt&65535:nt)*2
+ if(!paged&&nt*2>=uv.length)uv=grow(uv)
+ const tv=paged?page(uv,nt,2):uv,idx=(paged?nt&65535:nt)*2
  tv[idx]=+a[1];tv[idx+1]=+a[2];nt++
  }else if(a[0]==='usemtl'){
  const name=line.slice(6).trim()
@@ -2106,7 +2146,8 @@ async function largeMesh(blob,total,overlay){
  }
  }
  if(overlay){overlay(chunk.bytes);continue}
- if(nv!==previous&&(performance.now()-lastDraft>450||!draft)){preview(pos,nv);if(draft)previous=nv}
+ if(localMeter){countBytes(localMeter,chunk.bytes-processed);processed=chunk.bytes}
+ if(nv!==previous&&(performance.now()-lastDraft>450||!draft)){preview(pos,nv,paged);if(draft)previous=nv}
  msg.textContent=faces?'Building surface · '+faces.toLocaleString()+' triangles':'Reading terrain · '+nv.toLocaleString()+' vertices'
  }
  flush()
@@ -2208,18 +2249,20 @@ async function build(files){
  }
  const obj=one('.obj'),mtl=files.some(f=>/\.mtl$/i.test(f.name))?one('.mtl'):{read:async()=>new Blob([])}
  msg.textContent='Loading geometry from Drive or local files…'
- const ranged=lite&&obj.range&&obj.size>meshThreshold
- const stream=ranged||obj.size>meshThreshold&&obj.stream
+ const localStream=obj.local&&obj.size>2000000
+ const ranged=lite&&obj.range&&obj.size>meshThreshold&&!localStream
+ const stream=localStream||ranged||obj.size>meshThreshold&&obj.stream
  const activeMeter=meter
- const job=(ranged?largeMesh(mobileLines(obj,operation.signal,n=>countBytes(activeMeter,n)),obj.size):stream?obj.stream().then(response=>largeMesh(response,obj.size)):obj.read()).then(value=>({value}),error=>({error}))
+ const job=(localStream?largeMesh(mobileLines(obj,operation.signal),obj.size,null,activeMeter):ranged?largeMesh(mobileLines(obj,operation.signal,n=>countBytes(activeMeter,n)),obj.size):stream?obj.stream().then(response=>largeMesh(response,obj.size)):obj.read()).then(value=>({value}),error=>({error}))
  const [material]=await Promise.all([mtl.read().catch(()=>{textureWarning='Material unavailable. Showing geometry only.';return new Blob([])}),readCompanion(files,obj)])
  const manager=new T.LoadingManager(),urls=new Map()
  try{
  checkpoint()
  const source=(await material.text()).replace(/^(\s*(?:map_\w+|bump|norm|disp|decal)\s+)(.*)$/gim,(_,prefix,path)=>prefix+path.trim().replace(/"([^"]+)"|'([^']+)'/g,'$1$2').replace(/\\ /g,' ').replace(/%20/gi,' '))
  const images=textureFiles(files,source,mtl,obj)
+ if(localStream)activeMeter.localMesh=true
  targetFiles([obj,mtl,...images])
- if(ranged){
+ if(ranged||(lite&&localStream)){
  const result=await job
  if(result.error)throw result.error
  await gate();if(draft)$('title').textContent='Preparing mobile textures…'
@@ -2242,7 +2285,7 @@ async function build(files){
  mats.preload()
  const {value:mesh,error}=await job;await gate()
  if(error)throw error
- updateMeter(95,"Assembling surface…")
+ updateMeter(localStream?91:95,"Assembling surface…")
  let group
  if(stream)group=mesh(mats)
  else if(mesh.size>meshThreshold)group=(await largeMesh(mesh,mesh.size))(mats)
@@ -2258,7 +2301,14 @@ async function build(files){
  const sourcePoint=v=>v.toArray().map((n,i)=>n+origin[i])
  if(origin)group.userData.gis={origin,mesh:group,min:sourcePoint(box.min),max:sourcePoint(box.max),center:sourcePoint(box.getCenter(new T.Vector3()))}
  }
- manager.itemEnd('model');await ready;await gate()
+ if(localStream)updateMeter(93,'Finishing textures…')
+ manager.itemEnd('model')
+ const signal=operation.signal
+ let stop
+ try{
+  await Promise.race([ready,new Promise(resolve=>{stop=resolve;signal.addEventListener('abort',stop,{once:true})})])
+ }finally{signal.removeEventListener('abort',stop)}
+ await gate()
  if(failed){textureWarning='A texture could not be decoded. Showing available geometry.';group.traverse(o=>{for(const m of [].concat(o.material||[]))if(m.map&&!m.map.image)m.map=null})}
  group.traverse(o=>{for(const m of [].concat(o.material||[]))m.side=T.DoubleSide})
  updateMeter(97,'Preparing materials…')

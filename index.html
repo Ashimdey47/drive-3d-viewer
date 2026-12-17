@@ -364,7 +364,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio.simple #helpOrbit{margin-left:2px}
 #studio.simple[data-open=no]:not(.reading) #stage>:not(#early),#studio.simple[data-open=no]:not(.reading) header :is(#satButton,#jumpFiles,#jumpLayers,#moreButton),#studio.simple[data-open=no]:not(.reading) #dockHead{display:none!important}
 #studio.simple[data-open=no]:not(.reading) #stage{background:radial-gradient(ellipse at 46% 32%,#153632,#091214 57%,#060b0d)}
-#studio.simple[data-open=no]:not(.reading) #dock{top:50%;bottom:auto;right:50%;transform:translate(50%,-50%);width:min(520px,calc(100% - 30px));height:auto;max-height:calc(100dvh - 164px);border-radius:22px;background:linear-gradient(150deg,#172629,#10191c 80%);border:1px solid #344947;box-shadow:0 22px 80px #0006}
+#studio.simple[data-open=no]:not(.reading) #dock{top:50%;bottom:auto;left:auto;right:50%;transform:translate(50%,-50%);width:min(520px,calc(100% - 30px));height:auto;max-height:calc(100dvh - 164px);border-radius:22px;background:linear-gradient(150deg,#172629,#10191c 80%);border:1px solid #344947;box-shadow:0 22px 80px #0006}
 #studio.simple[data-open=no]:not(.reading) #sources{padding:26px 30px 25px;border:0}
 #studio.simple[data-open=no]:not(.reading) header{background:transparent;border:0;box-shadow:none;padding-inline:18px}
 #studio.simple[data-open=no]:not(.reading) .brand{font-size:23px}
@@ -461,6 +461,35 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio.simple #dock #sources #form button{margin:0}
 #studio.simple #dock #sources #form{align-items:center}
 #studio.simple #stage #tools{left:18px;right:auto}
+
+#studio.simple #dock #outputs:empty{display:none}
+#studio.simple #outputs button small{letter-spacing:normal;text-transform:none}
+#studio.simple #dock #sources .intro{margin-bottom:4px}
+#studio.simple #dock #sources #chooseText{margin-bottom:0}
+#studio.simple #dock #sources #localSources{margin-top:6px}
+#studio.simple #statusBar:not(:has(#cancelLoad:not([hidden]))):has(progress[value="100"]):not(:has(#scanCloud:not([hidden]))) #msg{display:block;max-width:100%}
+#studio.simple #statusBar #msg{line-height:1.4}
+#studio.simple[data-open=no] #statusBar #msg{max-height:44px}
+#studio.simple #sources:has(#outputs [aria-expanded=true]) #chooseText p{display:none}
+#studio.simple #sources #chooser:has(#modelPick option:only-child){display:none}
+#studio.simple #dock #sources #driveLabel{margin-top:16px}
+@media(min-width:960px){
+ #studio.simple.hasChoices:not(.changeProject)[data-open=no]:not(.reading) #dock{width:min(760px,88vw)}
+ #studio.simple.hasChoices:not(.changeProject)[data-open=no]:not(.reading) #dock #outputs{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:540px){
+ #studio.simple[data-open=no]:not(.reading) #dock{max-height:calc(100dvh - 144px)}
+ #studio.simple #dock #sources #localSources button{font-size:12px}
+ #studio.simple #dock #sources #privacy{font-size:11px}
+ #studio.simple #dock #sources #outputs button{min-height:76px}
+ #studio.simple #outputs button svg{height:18px;width:18px;margin-bottom:6px}
+ #studio.simple #dock #sources #chooseText h1{font-size:18px}
+ #studio.simple #dock #sources #outputs button small{line-height:1.25}
+ #studio.simple #dock #sources #outputs button[aria-expanded=true]{min-height:56px}
+ #studio:not(.simple) header .brand{font-size:0}
+ #studio:not(.simple) header .brandMark{font-size:15px}
+}
+@media(max-width:360px){#studio header .brandMark{display:none}#studio.simple[data-open=no]:not(.reading) .brandMark{display:block}#studio header button{padding-inline:4px}}
 
 </style>
 <main id="studio" class="simple" data-pane="sources" data-open="no"><dialog id="orbitHelp" aria-labelledby="helpTitle"><button id="doneHelp" type="button">Close</button><h2 id="helpTitle">Using Orbit</h2>
@@ -3481,7 +3510,7 @@ async function load(initial=false){
  updateMeter(100,'Model ready')
  $('share').disabled=!link
  if(cloudTask)queueMicrotask(()=>{if(!busy&&cloudTask)startCloud(false)})
- msg.textContent=file.localCopy?'Using local TIFF · The client link still points to Drive.':textureWarning||(link?'Model ready. Anyone with this link can access the source files.':'Local preview only. Your files stay in this browser.')
+ msg.textContent=file.localCopy?'Using local TIFF · The client link still points to Drive.':textureWarning||(link?'Model ready. Anyone with this link can access the source files.':(simpleMode()?'Drag to rotate · Pinch or scroll to zoom · Tap for details':'Local preview only. Your files stay in this browser.'))
  }catch(e){$('quality').textContent='Loading stopped';$('amount').textContent='Loading stopped';$('loading').hidden=true;if(!model)$('title').textContent='Unable to open file';msg.textContent=e.message
  if(e.driveStatus&&folder){
  if(/^tiff?$/.test(extOf(file)))localRasterButton(file,msg,()=>{if(currentFolder===folder)chooseType(outputType(file),file.id)})
@@ -5495,6 +5524,7 @@ function setSimple(on){
  $('jumpLayers').textContent=on?'Layers':'Layers +'
  $('sources').open=true
  if(on){
+  if($('dock').classList.contains('wide'))$('widen').click()
   if(!model&&!pdfBack&&!busy){simpleStart();if($('outputs').children.length)decorateChoices()}
   else if(!$('sat').hidden)reveal('sat')
   else dockVisible(false)
@@ -5528,6 +5558,6 @@ if(p.get('id')){
  listModels(null,true)
 }else{
  $('label').textContent='ORBIT';$('title').textContent='Choose an output'
- msg.textContent='Need help? Select ? for a quick guide or to open Orbit Classic.'
+ msg.textContent='Select ? for help or Orbit Classic.'
 }
 </script></html>

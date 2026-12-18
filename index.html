@@ -1051,6 +1051,27 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 }
 @media(max-width:395px){#om header span{display:none}#om header strong{font-size:12px}}
 
+#om section{height:auto;min-height:0;overflow:visible;position:static;background:none;border-radius:0}
+#om small{letter-spacing:normal;font-weight:400;margin-bottom:0}
+#om header{margin:0;flex:none}
+#om .omCheck input{flex:none}
+#om #omSearch{flex-wrap:nowrap}
+#om #omSearch button{flex:none}
+#om #omPlace{flex:1;min-width:0}
+#om #omView #omTip{font-weight:500}
+#om #omMark{z-index:2}
+#om #omClose{min-width:34px}
+#om .omSide{min-width:0;min-height:0}
+#om #omFadeWrap{grid-template-columns:auto 1fr;align-items:center}
+@media(max-width:395px){#om header strong{font-size:0}#om header strong:after{content:"OpenStreetMap";font-size:13px;letter-spacing:normal}}
+
+#studio #stage #omCredit3{bottom:auto;right:auto;width:max-content;white-space:nowrap;border-radius:4px;font-size:11px;text-transform:none;letter-spacing:normal}
+#studio #stage.hasStreets aside{background:#0d1c24e3;border:1px solid #435964;padding:6px 9px;border-radius:7px}
+#om #omNav button{white-space:nowrap}
+#om #omMark button{font-size:12px}
+#om .omSide select{word-break:normal}
+#om #omCredit{letter-spacing:normal;font-weight:400}
+
 </style>
 <main id="studio" class="simple tracking" data-pane="sources" data-open="no"><dialog id="orbitHelp" aria-labelledby="helpTitle"><button id="doneHelp" type="button">Close</button><h2 id="helpTitle">Using Orbit</h2>
 <p><b>Open a project</b><br>Choose the folder that contains your survey. For Google Drive, paste the shared folder link and select Open.</p>
@@ -1325,7 +1346,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <section id="omBack">
 <label class="omCheck"><input id="omOn" type="checkbox">Show behind survey</label>
 <small id="omGeo"></small>
-<label id="omFadeWrap">Background opacity <input id="omFade" aria-label="Map opacity" type="range" min="5" max="100" value="100"></label>
+<label id="omFadeWrap">Background opacity <input id="omFade" aria-label="Map opacity" type="range" min="5" max="100" value="77"></label>
 </section>
 <section><h3>Explore</h3>
 <label>Map style<select id="omStyle"><option value="standard">Streets</option><option value="grey">Greyscale</option><option value="night">Dark streets</option></select></label>
@@ -1628,7 +1649,7 @@ function showXYZ(values){
 function updateCursor(){
  hoverTimer=0
  if(!pointer||!model||draft||fileOnly||pdfBack||!$('liveCoords').checked)return clearCursor()
- const hit=mapHit(...pointer,4)
+ const hit=mapHit(...pointer,4)||streetMaps.hit(...pointer)
  if(hit){
   showXYZ(hit.xyz)
   const d=stormDepth(hit)
@@ -1852,7 +1873,7 @@ function mapHit(clientX,clientY,tol){
  return hit
 }
 function probeAt(e){
- const hit=mapHit(e.clientX,e.clientY,e.pointerType==='touch'?13:7)
+ const hit=mapHit(e.clientX,e.clientY,e.pointerType==='touch'?13:7)||streetMaps.hit(e.clientX,e.clientY)
  if(!hit){dismissProbe();clearCursor();return}
  showXYZ(hit.xyz)
  probe=hit
@@ -1862,7 +1883,7 @@ function probeAt(e){
 function displayProbe(){
  if(!probe)return
  const {row,object,feature:f,xyz:coord,cloud,sample}=probe
- const file=row?.file||primary
+ const file=probe.osm?{name:'OpenStreetMap'}:row?.file||primary
  const info=f?.info||{},pts=f?.pts
  const raster=sample?.data||row?.elevation||(row?.base?model?.userData.raster:null)
  const code=project?.code||crs
@@ -2010,7 +2031,7 @@ canvas.addEventListener('pointerup',e=>{
  if(fileOnly){setFileOnly(false);return}
  if(earth.pick(e.clientX,e.clientY)||surveyCuts.pick(e.clientX,e.clientY))return
  if(!tool.value){probeAt(e);return}
- const hit=surfaceHit(e.clientX,e.clientY)
+ const hit=surfaceHit(e.clientX,e.clientY)||(tool.value==='area'?streetMaps.hit(e.clientX,e.clientY):null)
  if(!hit){$('result').textContent='Pick a visible point on the model';return}
  hit.point.ortho=!!hit.object?.userData.ortho
  if(points.length===({xyz:1,angle:3,distance:2})[tool.value])points=[]
@@ -2429,7 +2450,7 @@ function viewport(){
  }
  lastFrame=frame
  updateLens();camera.setViewOffset(w,h,dx/2,dy/2,w,h)
- renderer.setSize(w,h,false);positionSwipe();schedulePhoto();dirty=true
+ renderer.setSize(w,h,false);positionSwipe();schedulePhoto();dirty=true;streetMaps?.update()
 }
 function fitInfo(){
  const tools=$('tools'),nav=stage.querySelector('nav'),compass=$('compass')
@@ -6625,7 +6646,7 @@ function renderSurvey(){
  const auto=renderer.autoClear
  try{
   renderer.autoClear=false
-  const background=streetMaps.render()
+  const background=streetMaps?.render()
   if(!background)renderer.autoClear=auto
   renderSurveyLayers(background)
  }finally{renderer.autoClear=auto}
@@ -8016,14 +8037,14 @@ function osmTiff(rgba,w,h,west,north,mpp,credit){
  })
  return new Blob([header,rgba],{type:'image/tiff'})
 }
-const streetMaps=(()=>{
+var streetMaps=(()=>{
  const M=osmGeometry(),get=n=>$('om'+n),dlg=get(''),map=get('Canvas'),pen=map.getContext('2d')
  const layer=new T.Scene(),base=new T.Group()
  base.matrixAutoUpdate=false;layer.add(base)
- let active=null,projection=null,picked=null,boundary=null,sketch=null,request=null,anchor=null,featureCache=null
- let center=[.5,.5],z=1,pinAt=null,zoomed=false,mapKey='',tileTimer=0,mapFrame=0,stageTimer=0,moving=false
- const maps=new Map(),surveyTiles=new Map(),currentMap=new Set(),waiting=new Map(),drawn=new Map()
- let downloads=0,viewVersion=0
+ let active=null,projection=null,boundary=null,sketch=null,request=null,anchor=null,featureCache=null
+ let center=[.5,.5],z=1,pinAt=null,zoomed=false,mapKey='',tileTimer=0,mapFrame=0,stageTimer=0
+ const maps=new Map(),surveyTiles=new Map(),currentMap=new Set(),waiting=new Map()
+ let downloads=0,creditFrame=0
  const url='https://tile.openstreetmap.org/'
  const tileID=(z,x,y)=>z+'/'+x+'/'+y
  const style=()=>get('Style').value
@@ -8049,19 +8070,19 @@ const streetMaps=(()=>{
   mesh.removeFromParent();mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()
  }
  function flush(){
-  clearTimeout(stageTimer);stageTimer=0;viewVersion++
+  clearTimeout(stageTimer);stageTimer=0
   for(const mesh of surveyTiles.values())release(mesh)
   surveyTiles.clear()
  }
  function disable(){
   active=null;flush()
   get('On').checked=get('Toggle').checked=false
-  get('Credit3').hidden=true
+  get('Credit3').hidden=true;stage.classList.remove('hasStreets')
   get('FadeWrap').hidden=true
   brief();dirty=true
  }
  function reset(){
-  disable();projection=null;picked=boundary=sketch=anchor=null;pinAt=null
+  disable();projection=null;zoomed=false;boundary=sketch=anchor=null;pinAt=null
   featureCache=null;get('OpenFeature').hidden=true
   if(dlg.open)dlg.close()
   request?.abort();request=null;waiting.clear()
@@ -8189,7 +8210,7 @@ const streetMaps=(()=>{
     used.add(id)
    }
    for(const [id,mesh] of surveyTiles)if(!used.has(id)){release(mesh);surveyTiles.delete(id)}
-   get('Credit3').hidden=false
+   get('Credit3').hidden=false;stage.classList.add('hasStreets');placeCredit()
    brief('OpenStreetMap · zoom '+zoom+' · Adjust survey opacity to see the streets underneath.')
    pump();trim();dirty=true
   }catch(e){disable();brief(e.message||'Check the projection and try again.',true)}
@@ -8199,7 +8220,7 @@ const streetMaps=(()=>{
   clearTimeout(stageTimer);stageTimer=setTimeout(stageUpdate,130)
  }
  async function set(on){
-  if(!on){disable();return}
+  if(!on){if(probe?.osm)dismissProbe();disable();return}
   const ctx=project
   try{
    if(!ctx)throw Error('Open a georeferenced survey first.')
@@ -8214,17 +8235,44 @@ const streetMaps=(()=>{
    disable();brief(e.message,true);message(e.message,true)
   }
  }
+ function placeCredit(){
+  if(!active||get('Credit3').hidden)return
+  const tag=get('Credit3'),rect=stage.getBoundingClientRect()
+  const w=tag.offsetWidth,h=tag.offsetHeight
+  let maxX=rect.width-5-w,maxY=rect.height-5-h
+  const exclude=[]
+  for(const el of [$('dock'),$('statusBar'),$('distanceScale'),$('tools'),$('compass'),$('measure'),$('legend'),$('featurePanel'),$('tileCredit'),$('rainHUD'),stage.querySelector('nav'),stage.querySelector('aside')]){
+   if(!el||!el.offsetWidth||!el.offsetHeight)continue
+   const b=el.getBoundingClientRect()
+   exclude.push([b.left-rect.left-4,b.top-rect.top-4,b.right-rect.left+4,b.bottom-rect.top+4])
+  }
+  let X=maxX,Y=maxY
+  outer:for(let y=maxY;y>=0;y-=6){
+   for(let x=maxX;x>=0;x-=15)if(!exclude.some(([l,t,r,b])=>x<r&&x+w>l&&y<b&&y+h>t)){X=x;Y=y;break outer}
+  }
+  tag.style.top=Math.max(0,Y)+'px';tag.style.left=Math.max(0,X)+'px'
+ }
+ function hit(x,y){
+  if(!active||active.ctx!==project||!base.children.length)return
+  const rect=canvas.getBoundingClientRect(),rc=new T.Raycaster()
+  rc.setFromCamera(new T.Vector2(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height),camera)
+  const at=rc.intersectObject(base,true).find(hit=>hit.object.visible)
+  if(!at)return
+  const p=surveyXYZ(at.point);p[2]=undefined
+  return {osm:true,point:at.point,xyz:p,object:at.object}
+ }
  function render(){
   if(!active||active.ctx!==project||!model||draft||!base.children.length)return false
   if(active.code!==project.code){disable();return false}
+  if(!creditFrame)creditFrame=requestAnimationFrame(()=>{creditFrame=0;placeCredit()})
   renderer.state.buffers.depth.setMask(true);renderer.clear()
   renderer.render(layer,camera)
   renderer.state.buffers.depth.setMask(true);renderer.clearDepth()
   return true
  }
 
- let W=0,H=0,ready=false,navBusy=false
- const side=()=>256*2**z
+ let W=0,H=0,ready=false,navBusy=false,worldView=false
+ const side=()=>worldView?Math.max(80,Math.min(W-16,H-16)):256*2**z
  const px=q=>[(q[0]-center[0])*side()+W/2,(q[1]-center[1])*side()+H/2]
  const llpx=p=>px(M.merc(p))
  const from=(x,y)=>[center[0]+(x-W/2)/side(),center[1]+(y-H/2)/side()]
@@ -8235,13 +8283,14 @@ const streetMaps=(()=>{
   get('Sat').href='https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom='+M.clamp(z,3,21)+'&center='+encodeURIComponent(label(p))
   repaint()
  }
- function resize(){
+ function resize(first=false){
   if(!dlg.open)return
   const {width,height}=map.getBoundingClientRect()
   W=Math.max(1,Math.floor(width));H=Math.max(1,Math.floor(height))
-  if(map.width!==W||map.height!==H){map.width=W;map.height=H;redrawMap()}
+  if(map.width!==W||map.height!==H){map.width=W;map.height=H;if(first!==true)redrawMap(true)}
  }
  function fit(pts,max=19){
+  worldView=false
   const [l,t,r,b]=M.bounds(pts.map(M.merc))
   z=M.clamp(Math.floor(Math.log2(Math.min(Math.max(96,W-64)/Math.max(1e-12,r-l),Math.max(75,H-145)/Math.max(1e-12,b-t))/256)),0,max)
   center=[(l+r)/2,(b+t)/2];redrawMap()
@@ -8249,8 +8298,8 @@ const streetMaps=(()=>{
  function redrawMap(slow=false){
   center=center.map(x=>M.clamp(x,0,1))
   const n=2**z
-  if(n*256<=W)center[0]=.5
-  if(n*256<=H)center[1]=.5
+  if(side()<=W)center[0]=.5
+  if(side()<=H)center[1]=.5
   clearTimeout(tileTimer);ready=false;navBusy=slow
   if(pinAt)positionAt(pinAt)
   repaint()
@@ -8283,7 +8332,8 @@ const streetMaps=(()=>{
    const p=px([u/n,v/n]),id=tileID(z,u,v),t=maps.get(id)
    need++
    if(t?.img){
-    c.drawImage(pic(t),Math.round(p[0]),Math.round(p[1]),256,256);good++
+    const x0=Math.round(p[0]),y0=Math.round(p[1])
+    c.drawImage(pic(t),x0,y0,Math.round(p[0]+side()/n)-x0,Math.round(p[1]+side()/n)-y0);good++
    }else if(t?.failed)failed++
   }
   return {need,good,failed}
@@ -8315,9 +8365,10 @@ const streetMaps=(()=>{
   }
  }
  function zoomAt(delta,x=W/2,y=H/2){
+  if(worldView&&delta<0)return
   const p=from(x,y),next=M.clamp(z+delta,0,19)
   if(z===next)return
-  z=next;center=[p[0]-(x-W/2)/side(),p[1]-(y-H/2)/side()];redrawMap(true)
+  worldView=false;z=next;center=[p[0]-(x-W/2)/side(),p[1]-(y-H/2)/side()];redrawMap(true)
  }
  const fingers=new Map()
  let drag=null,pinch=null
@@ -8360,7 +8411,7 @@ const streetMaps=(()=>{
  }
  get('Plus').onclick=()=>zoomAt(1)
  get('Minus').onclick=()=>zoomAt(-1)
- get('World').onclick=()=>{center=[.5,.5];z=Math.max(0,Math.floor(Math.log2(Math.min(W,H)/256)));redrawMap()}
+ get('World').onclick=()=>{center=[.5,.5];worldView=true;z=Math.max(0,Math.round(Math.log2(side()/256)));redrawMap()}
  get('Site').onclick=()=>{if(anchor){fit(anchor);positionAt(projection.c)}}
  get('Fit').onclick=()=>{if(boundary)fit(boundary.rings[0])}
  get('Search').onsubmit=e=>{
@@ -8368,7 +8419,7 @@ const streetMaps=(()=>{
   const nums=get('Place').value.trim().split(/[,\s]+/).map(Number)
   const p=[nums[1],nums[0]]
   if(nums.length!==2||!M.valid(p)){message('Enter latitude and longitude in decimal degrees, up to 85° latitude.',true);return}
-  center=M.merc(p);z=16;positionAt(p);redrawMap();message()
+  worldView=false;center=M.merc(p);z=16;positionAt(p);redrawMap();message()
  }
  function syncArea(){
   const editing=!!sketch
@@ -8465,22 +8516,23 @@ const streetMaps=(()=>{
   parcels()
   dlg.showModal()
   dlg.querySelector('.omSide').scrollTop=0
-  resize()
+  resize(true)
   const fromPin=pin?pin.split(',').map(Number).reverse():null
   const target=hit&&projection?projection.ll(hit.xyz):projection?.c||(fromPin&&M.valid(fromPin)?fromPin:null)
   if(hit||measure||!zoomed||ctx&&mapKey!==ctx.generation){
    mapKey=ctx?.generation||'';zoomed=true
-   if(anchor)fit(anchor)
-   else if(target){z=15;center=M.merc(target)}
-   else{z=Math.max(0,Math.floor(Math.log2(Math.min(W,H)/256)));center=[.5,.5]}
+   if(anchor&&!hit&&!measure)fit(anchor)
+   else if(target){worldView=false;z=15;center=M.merc(target)}
+   else{worldView=true;z=Math.max(0,Math.round(Math.log2(side()/256)));center=[.5,.5]}
    positionAt(target||M.geo(center))
   }
   if(projection)try{
    const rings=measure?[(points||[]).map(p=>surveyXYZ(p,p.orbitZ))]:chosenRings(hit?.feature,hit)
    if(rings)use(rings.map(r=>r.map(projection.ll)),measure?'Measured area':'Selected polygon',measure)
-   else if(hit){center=M.merc(target);z=Math.max(z,16)}
+   else if(hit){worldView=false;center=M.merc(target);z=Math.max(z,16)}
   }catch(e){message(e.message,true)}
   syncArea();redrawMap()
+  if(hit&&boundary||measure)dlg.querySelector('.omSide').scrollTop=dlg.querySelector('.omSide').scrollHeight
  }
  dlg.onclose=()=>{
   clearTimeout(tileTimer);currentMap.clear();fingers.clear();drag=pinch=null
@@ -8602,7 +8654,7 @@ const streetMaps=(()=>{
    if(request===controller||!request){request=null;get('Format').disabled=false;vectorNote()}
   }
  }
- return {reset,render,open,info,update}
+ return {reset,render,open,info,update,hit}
 })()
 
 const shellOrbit=$('studio')

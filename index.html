@@ -855,7 +855,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #transferBar::-webkit-progress-value{background:#85e6c6;border-radius:7px}
 #studio #transferTools,#studio #transferTools .transferControls{display:contents}
 #studio #transferTools [role=status]{flex:1 1 auto;color:#bbe3da;overflow-wrap:anywhere}
-#studio #transferTools small{flex:1 0 100%;font:inherit;color:#bad4d3}
+#studio #transferTools small{flex:1 0 100%;font:inherit;letter-spacing:normal;color:#bad4d3}
 #studio #transferTools .lasWarn{color:#ffc58d}
 #studio #transferTools .lasActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
 #studio #transferTools button{flex:1 0 auto;font:600 12px/1.2 system-ui;white-space:nowrap;padding:7px 12px;min-height:34px;margin:0;border-radius:7px;background:#1d3739;border:1px solid #416461;color:#bcf2e3;cursor:pointer}
@@ -880,6 +880,14 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
  #studio #transferTools .lasActions{flex:1 0 100%}
  #studio #transferTools [role=status]{font-size:11.5px}
  #studio #transferTools button{padding:7px 6px}
+}
+#studio[data-meter] #stage #distanceScale{bottom:calc(var(--dockBottom,0px) + var(--meterHeight) + 19px)}
+#studio[data-meter] #stage.compactGuide #legend{bottom:calc(var(--dockBottom,0px) + var(--meterHeight) + 59px)}
+#studio[data-meter] #stage.compactGuide:has(#legend:not([hidden])) nav{max-width:calc(100% - var(--rightEdge,18px) - 132px)}
+#studio[data-meter] #stage #featurePanel:not([hidden]){max-height:calc(100% - var(--dockBottom,0px) - var(--meterHeight) - 92px)}
+#studio[data-meter]:not(.fileOnly) #stage #tileCredit{bottom:calc(var(--meterHeight) + 15px)}
+@media(max-height:540px) and (max-width:860px){
+ #studio[data-meter] #dock,#studio[data-meter] #dock.wide{max-height:calc(100dvh - var(--meterHeight) - 85px)}
 }
 </style>
 <main id="studio" class="simple tracking" data-pane="sources" data-open="no"><dialog id="orbitHelp" aria-labelledby="helpTitle"><button id="doneHelp" type="button">Close</button><h2 id="helpTitle">Using Orbit</h2>
@@ -5772,7 +5780,7 @@ function setupLasRow(ctx,row){
   fit.hidden=!!job||!ready
   let summary=''
   if(d&&d!==all)summary=fmt(d.shown)+' of '+fmt(d.accepted)+' points in view'
-  else if(partial)summary='Preview · '+fmt(d.shown)+' of '+fmt(h.count)+' points'
+  else if(partial)summary='Preview ready · '+fmt(d.shown)+' of '+fmt(h.count)+' points'
   else if(limited)summary='All '+fmt(h.count)+' read · '+fmt(d.shown)+' displayed'
   else if(all)summary='All '+fmt(d.shown)+' points loaded'
   if(job){
@@ -5783,7 +5791,7 @@ function setupLasRow(ctx,row){
   info.hidden=!summary
   const warning=!!state.message||!!all?.outside
   load.title=file.local?'Read the entire LAS file':'Read the entire LAS file from Google Drive ('+mb+')'
-  hint.textContent=state.message||(job?'':all?.outside?'Outside the base map. Check the projection or fit the cloud.':limited?'Zoom in and choose Load view detail for more points.':partial&&!file.local?'Loading all points reads '+mb+' from Drive.':'')
+  hint.textContent=state.message||(job?'':all?.outside?'Outside the base map. Check the projection or fit the cloud.':limited?'Zoom in to load more detail.':partial&&!file.local?'Loading all points reads '+mb+' from Drive.':'')
   hint.hidden=!hint.textContent
   hint.classList.toggle('lasWarn',warning)
   if(h)status.textContent=mb+' · '+fmt(h.count)+' source points'

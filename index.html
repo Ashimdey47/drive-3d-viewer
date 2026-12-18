@@ -1053,7 +1053,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #om #omMark{z-index:2}
 #om #omClose{min-width:34px}
 #om .omSide{min-width:0;min-height:0}
-#om #omFadeWrap{grid-template-columns:auto 1fr;align-items:center}
+
 
 #studio #stage #omCredit3{bottom:auto;right:auto;width:max-content;white-space:nowrap;border-radius:4px;font-size:11px;text-transform:none;letter-spacing:normal}
 #studio #stage.hasStreets aside{background:#0d1c24e3;border:1px solid #435964;padding:6px 9px;border-radius:7px}
@@ -1123,6 +1123,26 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
  #studio.simple[data-open=yes] header .brand{font-size:0;gap:0}
  #studio.simple[data-open=yes] header #helpOrbit{min-width:24px}
  #studio.simple[data-open=yes] header button{padding-inline:4px}
+}
+
+#studio #om #omFadeWrap label:not(#omFrontList){grid-template-columns:100px minmax(0,1fr);align-items:center;margin:5px 0;min-height:26px}
+#studio #om #omFadeWrap input{padding:0;min-height:22px}
+#studio #om .omLinks{border:none;padding:0;margin:10px 0 0;background:transparent}
+#studio #om .omLinks summary{cursor:pointer;color:#bcd7da;letter-spacing:0;font:500 13px/1.5 system-ui;padding:3px 0}
+#studio #om .omLinks summary:hover{color:#97ebd2}
+#studio.streetDock #stage.narrowMap #distanceScale{left:12px;right:auto}
+#studio.streetDock #stage.narrowMap #legend{bottom:64px}
+#studio.streetDock #stage.narrowMap #legend #ticks{max-width:100%}
+#studio.streetFlat #omBack:has(#omOn:not(:disabled)){display:none}
+#studio #om #omNav{z-index:1}
+@media(max-width:680px) and (min-height:501px),(max-width:540px){
+ #studio.streetDock #stage.narrowMap #legend{bottom:12px}
+ #studio.streetDock #stage.narrowMap #omCredit3{max-width:calc(100% - 8px);font-size:10px}
+}
+@media(max-width:365px){#studio #om #omNav button{padding-inline:5px}}
+@media(max-width:940px) and (max-height:500px){
+ #studio #om #omNav{top:5px;left:5px;max-width:calc(100% - 10px)}
+ #studio #om #omNav button{min-height:28px;padding:4px;font-size:11px}
 }
 
 </style>
@@ -1403,13 +1423,17 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <section id="omBack">
 <label class="omCheck"><input id="omOn" type="checkbox">Show behind survey</label>
 <small id="omGeo"></small><small role="status" style="color:#ffbd91" id="omWarning" hidden></small>
-<label id="omFadeWrap">Background opacity <input id="omFade" aria-label="Map opacity" type="range" min="5" max="100" value="77"></label>
+<div id="omFadeWrap">
+<label id="omFrontList" hidden>Survey layer<select id="omFront"></select></label>
+<label id="omFrontRow">Survey opacity<input id="omFrontAlpha" aria-label="Survey layer opacity" type="range" min="0" max="100" value="100"></label>
+<label>Map opacity<input id="omFade" aria-label="Map opacity" type="range" min="5" max="100" value="77"></label>
+</div>
 </section>
 <section><h3>Explore</h3>
 
 <form id="omSearch"><input id="omPlace" aria-label="Map latitude and longitude" placeholder="Latitude, longitude"><button>Locate</button></form>
-<div class="omRow"><a id="omStreet" target="_blank" rel="noopener">Street View ↗</a><a id="omSat" target="_blank" rel="noopener">Google Maps ↗</a></div>
-<small>Tap the map to pick a location. Google links open in a new tab.</small>
+<details class="omLinks"><summary>Google Street View &amp; Maps ↗</summary><div class="omRow"><a id="omStreet" target="_blank" rel="noopener">Street View ↗</a><a id="omSat" target="_blank" rel="noopener">Google Maps ↗</a></div>
+<small>Tap the map to pick a location. Google links open in a new tab.</small></details>
 </section>
 <section><h3>Export an area</h3>
 <label id="omParcelsWrap" hidden>Survey boundaries<select id="omParcels"></select></label>
@@ -8154,6 +8178,7 @@ var streetMaps=(()=>{
   get('On').checked=get('Toggle').checked=false
   get('Credit3').hidden=true;stage.classList.remove('hasStreets')
   get('FadeWrap').hidden=true
+  if(projection)get('Geo').textContent='EPSG '+projection.code+' · Background off.'
   brief();dirty=true
  }
  function reset(){
@@ -8307,6 +8332,7 @@ var streetMaps=(()=>{
    const a=coords(ctx)
    a.z=ctx.geo.min[2]
    disable();active=a;projection=a;get('On').checked=get('Toggle').checked=true;get('FadeWrap').hidden=false
+   get('Geo').textContent='EPSG '+a.code+' · Compare layers with the sliders.'
    credits();brief('Loading background…')
    if(!visibleMap())stageUpdate()
   }catch(e){
@@ -8589,6 +8615,30 @@ var streetMaps=(()=>{
  }
  const dockObserver=new ResizeObserver(align)
  dockObserver.observe(head);dockObserver.observe(meter)
+ function syncFront(){
+  const rows=project?orderedRows(project).filter(r=>r.loaded&&!r.alpha.disabled):[]
+  const first=rows.find(r=>r.surface||r.photo||r.elevation||r.base)||rows[0]
+  const select=get('Front'),range=get('FrontAlpha')
+  get('FrontList').hidden=rows.length<2
+  get('FrontRow').hidden=!first
+  select.replaceChildren()
+  if(!first)return
+  for(const [i,r] of rows.entries())select.add(new Option(r.file.name,String(i)))
+  select.value=String(rows.indexOf(first))
+  select.onchange=()=>{
+   const row=rows[+select.value]
+   range.value=row.alpha.value
+   range.title=row.file.name
+  }
+  select.onchange()
+  range.oninput=()=>{
+   const row=rows[+select.value]
+   if(!project||!row?.check.checked)return
+   row.alpha.value=range.value
+   row.alpha.dispatchEvent(new Event('input',{bubbles:true}))
+   dirty=true
+  }
+ }
  function switchView(only,refresh=true){
   flat=!!only||!projection
   shell.classList.toggle('streetFlat',flat)
@@ -8596,8 +8646,9 @@ var streetMaps=(()=>{
   get('Go').hidden=!projection
   get('Go').textContent=flat?'Survey + map':'Map only'
   get('On').checked=!!active
+  if(!flat)syncFront()
   get('FadeWrap').hidden=!active||flat
-  get('Geo').textContent=projection?'EPSG '+projection.code+(flat?' · Select Survey + map to return.':' · Adjust survey opacity in Layers.') : get('Geo').textContent
+  if(projection)get('Geo').textContent='EPSG '+projection.code+' · '+(active?'Compare layers with the sliders.':'Turn on the background to compare.')
   fingers.clear();drag=pinch=null
   if(flat){
    get('Credit3').hidden=true
@@ -8618,6 +8669,7 @@ var streetMaps=(()=>{
  function close(restore=false){
   if(!isOpen())return
   dlg.hidden=true;flat=false
+  get('FrontAlpha').oninput=get('Front').onchange=null
   get('Direct').setAttribute('aria-expanded','false')
   shell.classList.remove('streetDock','streetFlat')
   clearTimeout(tileTimer);currentMap.clear();fingers.clear();drag=pinch=null
@@ -8689,6 +8741,7 @@ var streetMaps=(()=>{
  get('On').onchange=e=>{
   const yes=e.target.checked
   if(flat&&yes)switchView(false)
+  if(yes)syncFront()
   set(yes)
  }
  get('Fade').oninput=()=>{for(const mesh of surveyTiles.values())mesh.material.opacity=opacity();dirty=true}

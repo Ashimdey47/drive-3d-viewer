@@ -966,12 +966,12 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #dc #dcSingles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:6px}
 #dc #dcSingles button{font-size:12px;padding:8px 0;border-color:#388e7d;background:#183e38;color:var(--mint)}
 #dc #dcSingles button:hover{background:#22564c}
-#dc #dcStats>div{display:grid;grid-template-columns:1fr 42px 44px 52px;line-height:1.6;padding:3px 0;border-bottom:1px solid #ffffff12;font-size:12px;font-variant-numeric:tabular-nums;text-align:right}
+#dc #dcStats>div{display:grid;grid-template-columns:minmax(62px,1fr) 34px 35px 48px 48px;line-height:1.6;padding:3px 0;border-bottom:1px solid #ffffff12;font-size:12px;font-variant-numeric:tabular-nums;text-align:right}
 #dc #dcStats>div:first-child{color:var(--mint)}
 #dc #dcStats span:first-child{text-align:left}
 #dc #dcAreaInfo{color:#abe8d4}
 #dc #dcRefName{overflow-wrap:anywhere}
-#dc #dcRefFolder,#dc #dcUse,#dc #dcRefOpen{width:100%;margin:4px 0}
+#dc #dcOutside,#dc #dcRefFolder,#dc #dcUse,#dc #dcRefOpen{width:100%;margin:4px 0}
 #dc #dcUse{background:#194c41;color:#b2ffdf}
 #dc #dcSheetBox details{margin-top:10px;padding-bottom:0}
 
@@ -1272,12 +1272,12 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div id="dcCompared" hidden>
 <small id="dcRefName"></small>
 <div id="dcStats"></div>
-<small>Near shows the share of reference edge length within 2 m of a draft edge of the same group. Counts are separate polylines and lines.</small>
+<small>Plan and Draft count lines and polylines. Found shows how much of the plan lies within 2 m of the draft. Near checks the draft against the plan. Both measure edge length within the same group.</small>
 <label>Compare and correct<select id="dcCategory"></select></label>
 <div class="dcChecks"><label><input type="checkbox" id="dcOverlay">Show <b style="color:#65f7ff">reference</b> and <b style="color:#ff819f">draft</b></label>
 <label><input type="checkbox" id="dcUseTitle" checked>Use reference title and survey details</label></div>
 <small>Replaces generated lines in the selected groups with matching reference linework. Retains manual additions. Check alignment first.</small><button id="dcUse">Use all matching groups</button>
-</div></details><details id="dcAdjust" open><summary>2 &nbsp; Review and correct</summary>
+</div><button hidden id="dcOutside" title="Uses the largest closed plot. Leaves roads, manual edits and buildings touching the boundary in place."></button></details><details id="dcAdjust" open><summary>2 &nbsp; Review and correct</summary>
 <div id="dcSummary"></div>
 <div class="dcPair"><button id="dcMaster">Use DWG library</button><button id="dcNew">New layer</button></div>
 <small id="dcLib">74 CESTA layers + 6 survey layers. Choose the original DWG to use its blocks.</small>
@@ -10177,7 +10177,33 @@ function planReview(){
   const local=Math.floor(less/100)+' Bigha  '+Math.floor((less+.00001)%100/20)+' Katha  '+(less%20).toFixed(2)+' Lessa'
   return {plot,total,perimeter,local,count:bounds.length}
  }
- return {groups,category,read,stats,measure,apply,length,area,sampleRoof}
+  function outsideBuildings(rows,plot){
+  if(!plot||!plot.closed||plot.pts.length<3)return []
+  const points=plot.pts
+  function inside([x,y],ring){
+   let hit=false
+   for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const [a,b]=ring[i],[c,d]=ring[j]
+    if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)hit=!hit
+   }
+   return hit
+  }
+  const orient=([x,y],[a,b],[c,d])=>(a-x)*(d-y)-(b-y)*(c-x)
+  function crosses(a,b,c,d){
+   for(let i=0;i<2;i++)if(Math.min(a[i],b[i])>Math.max(c[i],d[i])||Math.max(a[i],b[i])<Math.min(c[i],d[i]))return false
+   return orient(a,b,c)*orient(a,b,d)<=0&&orient(c,d,a)*orient(c,d,b)<=0
+  }
+  return rows.filter(f=>{
+   if(f.fromPlan||f.manual||!f.closed||category(f.layer)!=='Buildings'||f.pts.length<3)return false
+   const p=f.pts
+   if(inside(p[0],points)||inside(points[0],p))return false
+   for(let i=0,j=p.length-1;i<p.length;j=i++)
+    for(let a=0,b=points.length-1;a<points.length;b=a++)
+     if(crosses(p[j],p[i],points[b],points[a]))return false
+   return true
+  })
+ }
+ return {groups,category,read,stats,measure,apply,length,area,sampleRoof,outsideBuildings}
 }
 function surveySheet(m,d,add,copy,library){
  const s=d.sheet
@@ -11106,8 +11132,26 @@ const drawDesk=(()=>{
   }
   ctx.restore()
  }
+ function findOutlying(){
+  const imported=review.measure(reference?.rows||[]).plot
+  const plot=imported||review.measure(d.rows.filter(f=>!hidden.has(f.layer))).plot
+  return {outside:review.outsideBuildings(d.rows,plot),imported:!!imported}
+ }
+ function filterStatus(){
+  const button=ui('Outside'),{outside,imported}=findOutlying()
+  button.hidden=outside.length===0
+  if(outside.length)button.textContent='Remove '+outside.length+' automatic building'+(outside.length===1?'':'s')+' outside the '+(imported?'reference':'visible')+' plot'
+ }
+ on('Outside',()=>{
+  if(working)return
+  const drop=new Set(findOutlying().outside)
+  if(!drop.size)return
+  push();d.rows=d.rows.filter(f=>!drop.has(f))
+  setMode('edit');refresh()
+  note('Removed '+drop.size+' automatic building outlines beyond the largest plot. Crossing buildings, roads and manual edits were kept. Undo restores them.')
+ })
  function syncReport(){
-  areaLabel()
+  areaLabel();filterStatus()
   ui('Compared').hidden=!reference
   if(!reference)return
   if(!metricCache||metricCache.rows!==d.rows||metricCache.ref!==reference){
@@ -11120,8 +11164,8 @@ const drawDesk=(()=>{
    for(const v of values){const cell=document.createElement('span');cell.textContent=v;row.append(cell)}
    target.append(row)
   }
-  line(['Layer','Plan','Draft','Near'])
-  for(const a of metricCache.stats)if(a.source||a.draft)line([a.name,a.source,a.draft,a.matched==null?'—':a.matched+'%'])
+  line(['Group','Plan','Draft','Found','Near'])
+  for(const a of metricCache.stats)if(a.source||a.draft)line([a.name,a.source,a.draft,a.matched==null?'—':a.matched+'%',a.reverse==null?'—':a.reverse+'%'])
   ui('Use').textContent=val('Category')?'Use reference '+val('Category').toLowerCase():'Use all matching groups'
  }
  async function loadPlan(file){
@@ -11178,7 +11222,7 @@ const drawDesk=(()=>{
  for(const name of ['Contours','Trees','Photo'])on(name,()=>{ui(name).setAttribute('aria-pressed',String(!toggle(name)));choose(null);redraw()})
  function shown(f){return !hidden.has(f.layer)&&!toggle('Photo')&&(toggle('Contours')||!/contour/i.test(f.layer))&&(toggle('Trees')||!E.tree(f.layer))}
  function push(){
-  metricCache=null;history.push({sheet:sheetData(),statement:d.statement,interval:d.interval,rows:d.rows.slice(),grid:d.grid,source:d.source,layers:d.layers.map(l=>({...l}))})
+  metricCache=null;history.push({hidden:[...hidden],upper:roofGrid,sheet:sheetData(),statement:d.statement,interval:d.interval,rows:d.rows.slice(),grid:d.grid,source:d.source,layers:d.layers.map(l=>({...l}))})
   if(history.length>15)history.shift()
   ui('Undo').disabled=false
  }
@@ -11302,7 +11346,7 @@ const drawDesk=(()=>{
   for(const l of d.layers)if(counts.has(l.name)){
    const entry=document.createElement('label'),check=document.createElement('input'),dot=document.createElement('i'),n=document.createElement('b')
    check.type='checkbox';check.checked=!hidden.has(l.name)
-   check.onchange=()=>{if(check.checked)hidden.delete(l.name);else hidden.add(l.name);areaLabel();if(selected?.layer===l.name)choose(null);redraw()}
+   check.onchange=()=>{if(check.checked)hidden.delete(l.name);else hidden.add(l.name);areaLabel();filterStatus();if(selected?.layer===l.name)choose(null);redraw()}
    dot.style.background=l.color;n.textContent=counts.get(l.name);entry.append(check,dot,l.name,n);ui('List').append(entry)
   }
   ui('Quick').hidden=!!stage3||!d.rows.length
@@ -11387,7 +11431,7 @@ const drawDesk=(()=>{
  }
  ui('Tools').onclick=e=>{if(e.target.dataset.mode)setMode(e.target.dataset.mode)}
  on('Done',()=>addFeature(pen,mode==='area'))
- on('Undo',()=>{if(pen.length){pen.pop();redraw();return}if(!history.length)return;Object.assign(d,history.pop());sheetFields(d.sheet,true);choose(null);refresh()})
+ on('Undo',()=>{if(pen.length){pen.pop();redraw();return}if(!history.length)return;const prior=history.pop();hidden=new Set(prior.hidden);roofGrid=prior.upper;Object.assign(d,{rows:prior.rows,grid:prior.grid,source:prior.source,statement:prior.statement,interval:prior.interval,layers:prior.layers});sheetFields(prior.sheet,true);choose(null);refresh();note('Undone · '+d.rows.length+' features in your draft.')})
  on('Vertex',()=>{if(!selected||vertex<0||selected.pts.length<=(selected.closed?3:2))return;mutate();selected.pts.splice(vertex,1);choose(selected);syncReport()})
  on('Del',()=>{if(!selected)return;push();d.rows.splice(d.rows.indexOf(selected),1);choose(null);refresh()})
  on('Clear',()=>setMode('edit'))

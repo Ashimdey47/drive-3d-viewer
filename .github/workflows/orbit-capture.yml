@@ -1,0 +1,26 @@
+name: Build Orbit Capture
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'iphone/**'
+      - '.github/workflows/orbit-capture.yml'
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile for iPhone without signing
+        run: bash iphone/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-Capture-unsigned
+          path: |
+            OrbitCapture.ipa
+            SHA256.txt
+          if-no-files-found: error

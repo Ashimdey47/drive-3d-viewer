@@ -971,7 +971,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <p><b>Map view</b><br>Switch Ortho on for parallel projection. The compass restores the plan view. Hover to see XYZ below the map. A dash means no height is available. For CAD, Contours controls lines and Levels controls their elevation labels.</p>
 <p><b>File only</b><br>Hide the controls to see the file by itself. Tap once or press Esc to bring them back.</p>
 <p><b>Measure</b><br>Choose Distance and tap two points. For area, tap three or more corners. Clear removes the marks. Choose Inspect / Measure to stop.</p>
-<p><b>Create CAD</b><br>Open a color orthomosaic, choose Create CAD and select a DTM if available. To use your own point symbols, choose Use DWG library. Generate a draft, check each layer and move or redraw features. In 3D, building envelopes and tree shapes are approximate. Download all exports DWG, DXF, KML, IFC, SKP and an editable JSON draft. KML needs a supported projection. Keep the JSON before changing projects.</p>
+<p><b>Create CAD</b><br>Open a color orthomosaic, choose Create CAD and choose Add DTM / DSM for any additional elevation files. Review tree candidates carefully. A DSM above a DTM improves tree location estimates. To use your own point symbols, choose Use DWG library. Generate a draft, check each layer and move or redraw features. In 3D, building envelopes and tree shapes are approximate. Download all exports DWG, DXF, KML, IFC, SKP and an editable JSON draft. KML needs a supported projection. Keep the JSON before changing projects.</p>
 <p><b>Orthomosaic detail</b><br>Zoom or pan and pause briefly. Orbit reads the visible area from the original GeoTIFF. “Original pixels” means the view uses the full source resolution. A saved preview on its own has no extra detail. Opening sharper areas from Drive uses additional data.</p>
 <p><b>DSM and GeoTIFF</b><br>In Files, DSM opens a surface height map. If none is in the project, select DSM to choose one from your device. GeoTIFF lists all TIFF maps, including DTM, DSM and orthomosaics. To keep your current map, use Layers → Add DSM or Add GeoTIFF. Local additions stay in this tab and are excluded from Drive links.</p>
 <p><b>Compare layers</b><br>Open Layers, tick a second file and choose Swipe to reveal the view underneath.</p>
@@ -1239,13 +1239,16 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <details open id="dcSetup"><summary>1 &nbsp; Prepare drawing</summary>
 <label>Ground or elevation source<select id="dcBase"></select></label>
 <label>Optional roofs and treetops<select id="dcSurface"></select></label>
-<button id="dcRun" class="dcPrimary">Generate drawing</button><small>Use a DTM for ground. Add a DSM, point cloud or 3D model in Layers to measure heights above it. Loaded surfaces use the currently available detail.</small>
+<button id="dcExtra" type="button">Add DTM / DSM</button>
+<input id="dcTif" type="file" accept=".tif,.tiff,.geotiff" hidden multiple>
+<small id="dcMethod"></small>
+<button id="dcRun" class="dcPrimary">Generate drawing</button><small>Use a DTM for ground and a DSM for heights. Point clouds and 3D models opened in Layers use their loaded detail.</small>
 <details><summary>Tracing settings</summary><div class="dcPair"><label>Raster Z units<select id="dcScale"><option value="auto">Auto</option><option value="1">Metres</option><option value=".01">Centimetres</option><option value=".001">Millimetres</option><option value=".3048">Feet</option></select></label><label>Contour interval · m<input id="dcInterval" type="number" value="2" min="0" max="500" step="0.1"></label></div>
 <div class="dcPair"><label>Spot spacing · m<input id="dcSpot" type="number" min="0" max="5000" value="75"></label><label>Min. area · m²<input id="dcMin" type="number" min="1" value="45"></label></div>
 <small>Use 0 to omit contours or spot levels. Raster units affect TIFF inputs only.</small>
 <label>Green areas<select id="dcGreen"><option>VEGETATION</option><option>TEA GARDEN</option><option>TREE AREA</option><option>CROP FIELD</option><option value="">Skip green areas</option></select></label>
-<div class="dcPair dcChecks"><label><input type="checkbox" id="dcRoads" checked>Roads</label><label><input type="checkbox" id="dcRoof" checked>Structures</label><label><input type="checkbox" id="dcWater" checked>Water</label><label><input type="checkbox" id="dcTree" checked>Trees</label><label><input type="checkbox" id="dcExtent" checked>Photo extent</label></div>
-<div class="dcPair"><label>Tree spacing · m<input id="dcCrown" type="number" min="2" max="100" value="17"></label><label>Building height · m<input id="dcDefault" type="number" min=".1" max="500" value="4" step=".1"></label></div>
+<div class="dcPair dcChecks"><label><input type="checkbox" id="dcRoads" checked>Roads</label><label><input type="checkbox" id="dcRoof" checked>Structures</label><label><input type="checkbox" id="dcWater" checked>Water</label><label><input type="checkbox" id="dcTree">Trees</label><label><input type="checkbox" id="dcExtent" checked>Photo extent</label></div>
+<div class="dcPair"><label>Tree spacing · m<input id="dcCrown" type="number" min="2" max="100" value="10"></label><label>Building height · m<input id="dcDefault" type="number" min=".1" max="500" value="4" step=".1"></label></div>
 </details><small>Automatic outlines are estimates from color, shape and height. Check shadows and vegetation. Draw property boundaries, services and control points from verified records.</small>
 
 </details>
@@ -10088,10 +10091,7 @@ function surveyEngine(){
    }else if(b>r+12&&g>r+4&&b>=g-10&&v<182)cls[i]=2
    else if((v>158&&Math.max(r,g,b)-Math.min(r,g,b)<40)||(r>b+28&&r>g+18&&r>120))cls[i]=3
    else if(r>b+13&&g>b+9&&r>=g-7&&v>117)cls[i]=4
-   if(upper&&grid&&score[i]){
-    const pt=xy(i%w+.5,Math.floor(i/w)+.5),a=sample(upper,...pt),b=sample(grid,...pt)
-    if(a!=null&&b!=null)score[i]=a-b>2?80+Math.min(50,a-b)*7:0
-   }
+
   }
   const used=new Uint8Array(N),q=new Int32Array(N)
   function components(arr,cover){
@@ -10136,7 +10136,7 @@ function surveyEngine(){
     pts=simplify(pts,Math.max(dx,dy)*(cover?1.7:1.25),true)
     if(pts.length<3)continue
     const f={layer,pts,closed:true}
-    if(building(layer))f.height=dz>1&&dz<120?+dz.toFixed(2):opt.height
+    if(building(layer)){f.height=dz>1&&dz<120?+dz.toFixed(2):opt.height;f.heightSource=dz>1&&dz<120?'surface minus ground':'default'}
     out.push(f)
    }
   }
@@ -10149,7 +10149,48 @@ function surveyEngine(){
    for(let c=1;c<=4;c++)if(votes[c]>=(c===1?8:5)){smooth[i]=c;break}
   }
   components(smooth,false)
-  if(opt.trees){
+  if(opt.trees&&upper&&grid){
+   // Local crown maxima on the height difference surface. Require supporting
+   // green pixels around each peak to limit roof, wire and cliff detections.
+   const dz=new Float32Array(N),sm=new Float32Array(N),peaks=[]
+   for(let i=0;i<N;i++)if(mask[i]){
+    const pt=xy(i%w+.5,Math.floor(i/w)+.5),a=sample(upper,...pt),b=sample(grid,...pt)
+    if(a!=null&&b!=null&&a>b&&a-b<65)dz[i]=a-b
+   }
+   for(let i=w+1;i<N-w-1;i++){
+    sm[i]=(dz[i]*4+2*(dz[i-1]+dz[i+1]+dz[i-w]+dz[i+w])+dz[i-w-1]+dz[i-w+1]+dz[i+w-1]+dz[i+w+1])/16
+   }
+   const r=Math.max(2,Math.min(65,Math.round(opt.crown/dx)))
+   for(let y=r;y<h-r;y++)for(let x=r;x<w-r;x++){
+    const i=y*w+x,v=sm[i]
+    if(v<4||v<sm[i+1]||v<=sm[i-1]||v<sm[i+w]||v<=sm[i-w])continue
+    let local=true,green=0,support=0
+    for(let k=-2;k<=2&&local;k++)for(let j=-2;j<=2;j++){
+     const t=i+k*w+j
+     if(sm[t]>v){local=false;break}
+     if(cls[t]===1)green++
+     if(dz[t]>2.5)support++
+    }
+    if(!local||green<7||support<9)continue
+    let lower=0,higher=0
+    const rad=Math.max(2,Math.min(r,Math.round((1.7+v*.22)/dx)))
+    for(let n=0;n<20;n++){
+     const a=n*Math.PI/10,t=i+w*Math.round(rad*Math.sin(a))+Math.round(rad*Math.cos(a))
+     if(sm[t]<v*.6)lower++
+     if(sm[t]>v*1.1)higher++
+    }
+    if(lower>=9&&higher<6)peaks.push(i)
+   }
+   const taken=new Uint8Array(N)
+   let count=0
+   for(const i of peaks.sort((i,j)=>sm[j]-sm[i])){
+    if(taken[i])continue
+    const x=i%w,y=Math.floor(i/w)
+    for(let j=-r;j<=r;j++)for(let k=-r;k<=r;k++)if(j*j+k*k<=r*r)taken[i+j*w+k]=1
+    out.push({layer:'TREE',pts:[xy(x+.5,y+.5)],diameter:Math.max(2,Math.min(opt.crown*.78,sm[i]*.48,8)),height:+dz[i].toFixed(2),heightSource:'surface minus ground'})
+    if(++count>=5000)break
+   }
+  }else if(opt.trees){
    const peaks=[],r=Math.max(2,Math.min(48,Math.round(opt.crown/(2*dx)))),taken=new Uint8Array(N)
    for(let i=w+1;i<N-w-1;i++){
     if(score[i]<97||smooth[i]!==1)continue
@@ -10505,16 +10546,40 @@ const drawDesk=(()=>{
   library=next;ui('AllWrap').hidden=false;ui('Lib').textContent=file.name+' · '+m.layers.length+' layers · '+Object.keys(next.blocks).length+' named blocks · '+Object.keys(next.match).length+' layer matches'
   refresh();note('Library loaded. Choose Point to place a symbol.')
  }
+ let extras=[]
+ function method(){
+  const canopy=num('Base')>=0&&num('Surface')>=0&&num('Base')!==num('Surface')
+  ui('Tree').checked=canopy
+  ui('Method').textContent=canopy?'Tree candidates use canopy peaks. Check dense areas and shadows.':'For trees, add ground and roof heights. Photo-only trees are optional in Tracing settings.'
+ }
+ ui('Base').onchange=ui('Surface').onchange=method
+ on('Extra',()=>ui('Tif').click())
+ ui('Tif').onchange=()=>{
+  const list=[...ui('Tif').files];ui('Tif').value=''
+  for(const file of list){
+   const kind=rasterType(file)
+   extras=extras.filter(a=>a.name!==file.name)
+   extras.push({file:{blob:file,name:file.name},name:file.name,kind})
+  }
+  choices()
+  for(const file of list){
+   const kind=rasterType(file),target=kind==='DSM'||kind!=='DTM'&&num('Base')>=0?'Surface':'Base'
+   ui(target).value=String(options.findIndex(o=>o.name===file.name))
+  }
+  method();note('Check the selected height sources, then generate.')
+ }
  function choices(){
   const before=options?.[num('Base')]?.name,top=options?.[num('Surface')]?.name
-  options=[]
-  for(const file of inventory.filter(f=>isTiff(f)&&f!==photo.file&&rasterType(f)!=='Orthomosaic'))options.push({name:file.name,file,kind:rasterType(file)})
+  const first=!options
+  options=[...extras]
+  for(const file of inventory.filter(f=>!extras.some(a=>a.name===f.name)&&isTiff(f)&&f!==photo.file&&rasterType(f)!=='Orthomosaic'))options.push({name:file.name,file,kind:rasterType(file)})
   for(const s of surveyCuts.collect())if(!options.some(a=>a.file===s.r.file))options.push({name:s.r.file.name,s,kind:outputType(s.r.file)})
   for(const id of ['Base','Surface']){
    const b=id==='Base'
    ui(id).replaceChildren(new Option(b?'Flat drawing · no elevation':'None · use default heights','-1'),...options.map((a,i)=>new Option(a.name,''+i)))
    ui(id).value=String(b?before?options.findIndex(o=>o.name===before):options.findIndex(o=>o.kind==='DTM'):top?options.findIndex(o=>o.name===top):-1)
   }
+  if(first){if(num('Base')>=0)ui('Surface').value=String(options.findIndex(a=>a.kind==='DSM'));method()}
  }
  async function surface(a,upper,signal){
   if(!a)return null
@@ -10528,17 +10593,18 @@ const drawDesk=(()=>{
    if(base.getSamplesPerPixel()>2)throw Error('Choose an elevation TIFF with a height band.')
    if(box[2]<=d.box[0]||box[0]>=d.box[2]||box[1]>=d.box[3]||box[3]<=d.box[1])throw Error('The height grid does not overlap this photo.')
    let im=base
-   for(let i=1;i<24&&Math.max(im.getWidth(),im.getHeight())>800;i++){
+   const maxGrid=upper?(lite?1100:2100):(lite?360:600)
+   for(let i=1;i<24&&Math.max(im.getWidth(),im.getHeight())>maxGrid*1.1;i++){
     let sub
     try{sub=await tif.getImage(i)}catch{break}
     if(sub.getSamplesPerPixel()===im.getSamplesPerPixel()&&sub.getWidth()<im.getWidth()&&sub.getWidth()>280)im=sub
    }
-   const w=im.getWidth(),h=im.getHeight(),ratio=Math.min(1,(lite?360:600)/Math.max(w,h)),nx=Math.round(w*ratio),ny=Math.round(h*ratio)
+   const w=im.getWidth(),h=im.getHeight(),ratio=Math.min(1,maxGrid/Math.max(w,h)),nx=Math.round(w*ratio),ny=Math.round(h*ratio)
    const z=new Float32Array(nx*ny),no=base.getGDALNoData()
    const lines=Math.max(1,Math.floor(1400000*ratio/w))
    let lo=Infinity,hi=-Infinity
    for(let j=0;j<ny;j+=lines){
-    signal.throwIfAborted()
+    signal.throwIfAborted();note('Reading '+a.name+' · '+Math.floor(j*100/ny)+'%')
     const end=Math.min(ny,j+lines)
     const values=await im.readRasters({signal,window:[0,Math.floor(j*h/ny),w,Math.floor(end*h/ny)],width:nx,height:end-j,samples:[0],interleave:true})
     for(let i=0;i<values.length;i++){
@@ -10697,6 +10763,7 @@ const drawDesk=(()=>{
  function editInfo(){
   const f=selected,p=f?.pts
   ui('EditInfo').textContent=!f?'Click an outline or point on the photo.':f.layer+' · '+(p.length===1?p[0].map(v=>v.toFixed(2)).join(', '):f.closed?E.area(p).toFixed(2)+' m²':p.slice(1).reduce((v,a,i)=>v+E.distance(a,p[i]),0).toFixed(2)+' m')
+  if(f?.heightSource)ui('EditInfo').textContent+=' · Height from '+f.heightSource
   ui('Vertex').disabled=!f||p.length<=(f.closed?3:2)||vertex<0
   ui('Del').disabled=!f
  }
@@ -10834,6 +10901,7 @@ const drawDesk=(()=>{
   mutate()
   if(val(id)===''&&id!=='Block')delete selected[key]
   else selected[key]=id==='Text'||id==='Block'?val(id):num(id)
+  if(id==='Height')selected.heightSource='manual entry'
   if(id==='Z'&&selected.z!=null&&selected.label&&/CONTOUR|GROUND LEVELS/.test(selected.layer))selected.label=selected.z.toFixed(2)
   redraw()
  }
@@ -10936,7 +11004,7 @@ const drawDesk=(()=>{
  }
  function reset(){
   if(dialog.open)close()
-  d=photo=plane=options=detail=null;history=[];selected=null;hidden.clear()
+  d=photo=plane=options=detail=null;history=[];extras=[];selected=null;hidden.clear()
  }
  async function open(){
   const layer=photoLayer()

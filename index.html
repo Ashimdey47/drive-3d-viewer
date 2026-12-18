@@ -10185,7 +10185,7 @@ function planReview(){
  }
  function apply(d,ref,names,E,upper,height=4){
   const include=f=>names.includes(category(f.layer))&&f.pts.length>1
-  const selected=ref.rows.filter(include)
+  const edits=new Set(d.rows.filter(f=>f.manual&&f.fromPlan&&f.refId).map(f=>f.refId));const selected=ref.rows.filter(f=>include(f)&&!edits.has(f.refId))
   if(!selected.length)return 0
   const keys=new Set(selected.map(f=>category(f.layer)))
   const changes=selected.map(f=>{
@@ -10196,7 +10196,7 @@ function planReview(){
    }
    return a
   })
-  d.rows=d.rows.filter(f=>!keys.has(category(f.layer))||f.pts.length<2||f.manual&&!f.fromPlan).concat(changes)
+  d.rows=d.rows.filter(f=>!keys.has(category(f.layer))||f.pts.length<2||f.manual).concat(changes)
   for(const l of ref.layers)if(changes.some(f=>f.layer===l.name)){
    const old=d.layers.find(a=>a.name===l.name)
    const index=l.color?.kind==='aci'?l.color.index:0
@@ -10508,7 +10508,7 @@ function cadElevationData(){
   let estimated=0
   if(!base){
    fill(fallback,3)
-   const r=Math.min(20,Math.max(2,Math.round(12*sx)))
+   const r=Math.min(Math.max(ground.nx,ground.ny),Math.max(2,Math.round(12*sx)))
    const env=extremes(extremes(fallback,r,true),r,false)
    for(let i=0;i<n;i++)if(!Number.isFinite(ground.z[i])&&Number.isFinite(fallback.z[i])&&Number.isFinite(env.z[i])){
     const a=Math.max(0,Math.floor(i/ground.nx)-1),b=Math.min(ground.ny-1,a+2)
@@ -10568,7 +10568,22 @@ function cadElevationData(){
   }
   return {grid:ground,upper,quality}
  }
- return {build,footprint}
+ function crop(g,data,w,h,box){
+  if(!g||!data||data.length!==w*h*4)return g
+  const z=g.z.slice(),[L,B,R,T]=box
+  let lo=Infinity,hi=-Infinity
+  for(let j=0;j<g.ny;j++)for(let i=0;i<g.nx;i++){
+   const a=i+j*g.nx
+   if(!Number.isFinite(z[a]))continue
+   const x=g.box[0]+(i+.5)*(g.box[2]-g.box[0])/g.nx,y=g.box[3]-(j+.5)*(g.box[3]-g.box[1])/g.ny
+   const p=Math.floor(w*(x-L)/(R-L)),q=Math.floor(h*(T-y)/(T-B)),k=(p+w*q)*4
+   if(p<0||p>=w||q<0||q>=h||data[k+3]<60||data[k]+data[k+1]+data[k+2]<9){z[a]=NaN;continue}
+   lo=Math.min(lo,z[a]);hi=Math.max(hi,z[a])
+  }
+  if(!Number.isFinite(lo))throw Error('No survey heights fall on visible photo pixels. Check the projection.')
+  return {...g,z,range:[lo,hi]}
+ }
+ return {build,footprint,crop}
 }
 function surveyEngine(){
  const catalogue=[["0",7,"",0],["BOUNDARY",1,"DASHED2",0.15],["DRAIN","#c29100","",0],["TREE",3,"",0],["FLOOR","#129787","",0],["WATER TANK",170,"",0],["POND","#0692b1","",0],["FOOTPATH",230,"",0],["TREE AREA","#006600","",0],["VEGETATION",72,"",0],["RIVER","#0000b3","",0],["HIGH TENSION POLE",148,"",0],["MAIN ROAD",28,"",0],["PROPERTY ROAD",208,"",0],["TEA GARDEN","#004200","",0],["STRUCTURE",6,"",0],["ASSAM TYPE HOUSE",32,"",0],["RCC BUILDING",186,"",0],["BRIDGE",30,"",0],["CULVERT",22,"",0],["TUNNEL",222,"",0],["FLYOVER","#f05000","",0],["SMALL TREE",3,"",0],["BIG TREE",3,"",0],["ROCK",32,"",0],["GATE",6,"",0],["GUARD WALL","#dba400","",0],["FULL WALL",1,"",0],["FENCING",24,"FENCELINE1",0],["BOUNDARY 1",40,"DASHED2",0],["BOUNDARY 2","#6bac15","DASHED2",0],["BOUNDARY 3",160,"DASHED2",0],["BOUNDARY 4",212,"DASHED2",0],["BOUNDARY 5",230,"DASHED2",0],["RAILWAY TRACK",1,"",0],["CONTOUR LINE",1,"",0],["BENCH MARK",210,"",0],["GCP POINT",11,"",0],["ELECTRIC LINE",148,"",0],["ELECTRIC POLE",148,"",0],["LIGHT POST",1,"",0],["TRANSFORMER","#0ac2ff","",0],["WATER PIPE","#062c9d","",0],["NALA",5,"",0],["STREAM","#7546f6","",0],["WATER BODY",150,"",0],["SEPTIC TANK","#0d174f","",0],["WELL",130,"",0],["TUBE WELL",170,"",0],["FLOOD GATE",20,"",0],["GEO BAGS",44,"",0],["DIVIDER","#0c6a49","",0],["STAIR","#7f04d7","",0],["GARDEN",90,"",0],["TREE SMALL BUSHES",74,"",0],["COCONUT TREE",92,"",0],["HIGH TENSION LINE",148,"",0],["CROP FIELD","#b3b300","",0],["SOLAR PANEL",4,"",0],["Defpoints",7,"",0],["Grid",8,"",0.2],["SHEET",7,"",0.2],["TEXT",234,"",0.2],["DIMENSION",255,"",0.2],["CONTOUR LABELS",7,"",0],["FRAME",7,"",0],["NORTH DIRECTION",7,"",0],["ANNO BOX",7,"",0],["LOGO",7,"",0],["PHOTO",7,"",0],["PILLAR","#b3b300","",0.2],["RETAINING WALL",30,"",0],["LOW LEVEL AREA","#2969bc","",0],["SHED","#700038","",0]]
@@ -10761,7 +10776,7 @@ function surveyEngine(){
    const high=Number.isFinite(H[i]),neutral=Math.max(r,g,b)-Math.min(r,g,b)
    const roof=(neutral<42&&v>124||r>b+28&&r>g+18&&r>120||b>g+17&&b>r+20&&b>135)
    if(roof&&(high?H[i]>1.65&&H[i]<100:neutral<32&&v>171))cls[i]=3
-   else if((!high||H[i]<1.4)&&v>110&&((neutral<42&&v>145&&g-r<10)||(r-b>10&&g-r<6&&r>132&&shade<83)))cls[i]=4
+   else if((!high||H[i]<1.4)&&v>110&&((neutral<42&&v>154&&g-r<10)||(r-b>10&&g-r<9&&r>146&&shade<83)))cls[i]=4
    else if(green>5&&shade>22){
     cls[i]=1;score[i]=shade*.65+(230-v)*.48
    }else if(b>r+12&&g>r+4&&b>=g-10&&v<182)cls[i]=2
@@ -11282,7 +11297,7 @@ const drawDesk=(()=>{
  ui('Reuse').onchange=method
  function summarize(q){
   if(!q)return ''
-  const counts=q.stats.map(f=>f.name+' · '+f.count.toLocaleString()+' samples').join(' / ')
+  const counts=q.stats.map(f=>f?.name+' · '+Number(f?.count||0).toLocaleString()+' samples').join(' / ')
   return [counts,q.totalGround?q.totalGround.toLocaleString()+' LAS ground points':'',q.estimated?'Estimated ground in '+q.estimated.toLocaleString()+' cells. Verify terrain.':'',q.shared?Math.round(100*q.disputed/q.shared)+'% of overlapping surface cells differ by over 2 m. Check edges and vegetation.':''].filter(Boolean).join(' · ')
  }
  async function dbAction(mode,payload){
@@ -11364,7 +11379,7 @@ const drawDesk=(()=>{
  function method(){
   const canopy=yes('Reuse')?!!prepared?.upper:num('Surface')>=0||checkedSources().length>0
   ui('Tree').checked=canopy
-  ui('Method').textContent=canopy?'Tree candidates use canopy peaks. Check dense areas and shadows.':'For trees, add ground and roof heights. Photo-only trees are optional in Tracing settings.'
+  ui('Method').textContent=yes('Reuse')?'Using saved heights. Untick to change inputs.':canopy?'Tree candidates use canopy peaks. Check dense areas and shadows.':'For trees, add ground and roof heights. Photo-only trees are optional in Tracing settings.'
  }
  ui('Base').onchange=ui('Surface').onchange=()=>{ui('Reuse').checked=false;method()}
  on('Extra',()=>ui('Tif').click())
@@ -11463,12 +11478,13 @@ const drawDesk=(()=>{
   if(!yes('Reuse')&&num('Surface')>=0&&num('Base')===num('Surface'))return note('Choose a different ground layer to measure object heights.',true)
   await task('Preparing survey…',async token=>{
    const signal=controller.signal
-   const {grid,upper,quality}=await prepareData(signal)
+   const {grid:rawGrid,upper,quality}=await prepareData(signal)
    signal.throwIfAborted()
    note('Tracing the ortho image…')
    const opt={flow:yes('Flow'),min:num('Min'),extent:yes('Extent'),water:yes('Water'),roofs:yes('Roof'),roads:yes('Roads'),trees:yes('Tree'),crown:num('Crown'),green:val('Green'),height:num('Default')}
    const {width:w,height:h}=plane
-   const source={pixels:plane.getContext('2d').getImageData(0,0,w,h).data,w,h,box:d.box,grid,upper,opt,step:num('Interval'),spot:num('Spot')}
+   const pixels=plane.getContext('2d').getImageData(0,0,w,h).data,grid=quality?DB.crop(rawGrid,pixels,w,h,d.box):rawGrid
+   const source={pixels,w,h,box:d.box,grid,upper,opt,step:num('Interval'),spot:num('Spot')}
    const rows=await workerJob(surveyEngine.toString()+'\nonmessage=({data:a})=>{try{const E=surveyEngine(),result=E.trace(a);if(a.grid)result.push(...E.contours(a.grid,a.step,a.spot));postMessage({result})}catch(e){postMessage({error:e.message})}}',source)
    if(token!==session)return
    push()
@@ -11478,7 +11494,7 @@ const drawDesk=(()=>{
    d.rows=rows.map(f=>({...f,seed:f.layer+f.pts[0].map(x=>x.toFixed(2)).join()})).filter(f=>!replaced.has(f.seed)&&!locked.has(review.category(f.layer))).concat(keep)
    roofGrid=upper;heatImage=null;d.quality=quality;d.interval=source.step;d.grid=grid;d.source=[grid?.info,upper?.info].filter(Boolean).join(' + ')||'Flat plan · heights assumed'
    hidden.clear();ui('Kind').value='';ui('Overlay').checked=false;setMode('edit');refresh()
-   ui('Setup').open=false;ui('Adjust').open=true;ui('Fix').open=true;ui('Notice').parentElement.scrollTop=0
+   ui('Setup').open=false;ui('Adjust').open=true;ui('Fix').open=true;ui('Notice').parentElement.scrollTop=0;requestAnimationFrame(()=>{if(d&&dialog.open)ui('Notice').parentElement.scrollTop=0})
    note(d.rows.length+' draft features · '+(quality?'Survey heights combined. Select a group to review.':d.source+'. Check outlines before export.'))
   })
  }
@@ -11622,7 +11638,7 @@ const drawDesk=(()=>{
   }
   return heatImage
  }
- on('Correct',()=>{setMode('edit');focusFix()})
+ on('Correct',()=>{ui('Overlay').checked=false;setMode('edit');focusFix()})
  ui('Kind').onchange=kindMode
  ui('Shape').onchange=fixControls
  ui('Width').oninput=redraw
@@ -11740,7 +11756,7 @@ const drawDesk=(()=>{
   if(!reference||working)return
   push()
   const n=review.apply(d,reference,val('Category')?[val('Category')]:review.groups,E,roofGrid,num('Default'))
-  if(!n){history.pop();return}
+  if(!n){history.pop();note('No unedited features in this group. Manual changes were kept.');return}
   if(yes('UseTitle'))sheetFields(reference.info)
   for(const f of reference.rows)if(compareMatch(f))hidden.delete(f.layer)
   ui('Overlay').checked=false;setMode('edit');refresh()
@@ -11764,7 +11780,7 @@ const drawDesk=(()=>{
  function shown(f){return matchesKind(f)&&!hidden.has(f.layer)&&!toggle('Photo')&&(toggle('Contours')||!/contour/i.test(f.layer))&&(toggle('Trees')||!E.tree(f.layer))}
  function push(){
   metricCache=null;history.push({removed:d.removed,quality:d.quality,hidden:[...hidden],upper:roofGrid,sheet:sheetData(),statement:d.statement,interval:d.interval,rows:d.rows.slice(),grid:d.grid,source:d.source,layers:d.layers.map(l=>({...l}))})
-  if(history.length>15)history.shift()
+  if(history.length>15)history.shift();if(roofGrid){let last=null,c=0;for(let i=history.length-1;i>=0;i--){const older=history[i].upper;if(older&&older!==last){last=older;if(++c>(lite?1:3)){history.splice(0,i+1);break}}}}
   ui('Undo').disabled=false
  }
  function fit(){
@@ -11959,7 +11975,7 @@ const drawDesk=(()=>{
  canvas.onpointerup=e=>{
   if(!drag||!e.isPrimary)return
   const g=drag;drag=null
-  if(g.moved){if(g.i>=0){applyHeight(selected);props();syncReport()}hd();return}
+  if(g.moved){if(g.i>=0&&selected){applyHeight(selected);props();syncReport()}hd();return}
   const p=map(e.offsetX,e.offsetY)
   if(insertNext){placeVertex(p);return}
   if(sketch){
@@ -11978,12 +11994,12 @@ const drawDesk=(()=>{
   if(mode!=='edit'||!selected||selected.pts.length<2||insertNext)return
   const p=map(e.offsetX,e.offsetY),[f,i]=hit(p)
   if(f!==selected||f.pts.some(a=>E.distance(a,p)*scale<6))return
-  mutate();selected.pts.splice(i+1,0,p);choose(selected,i+1);syncReport()
+  mutate();selected.pts.splice(i+1,0,p);applyHeight(selected);choose(selected,i+1);syncReport()
  }
  ui('Tools').onclick=e=>{const m=e.target.dataset.mode;if(!m)return;if(['line','point','area'].includes(m)){ui('Kind').value='';categoryHint()}setMode(m)}
  on('Done',()=>sketch?endFix():addFeature(pen,mode==='area'))
  on('Undo',()=>{if(pen.length){pen.pop();redraw();return}if(!history.length)return;const prior=history.pop();hidden=new Set(prior.hidden);roofGrid=prior.upper;heatImage=null;Object.assign(d,{removed:prior.removed,quality:prior.quality,rows:prior.rows,grid:prior.grid,source:prior.source,statement:prior.statement,interval:prior.interval,layers:prior.layers});sheetFields(prior.sheet,true);setMode('edit');refresh();note('Undone · '+d.rows.length+' features in your draft.')})
- on('Vertex',()=>{if(!selected||vertex<0||selected.pts.length<=(selected.closed?3:2))return;mutate();selected.pts.splice(vertex,1);choose(selected);syncReport()})
+ on('Vertex',()=>{if(!selected||vertex<0||selected.pts.length<=(selected.closed?3:2))return;mutate();selected.pts.splice(vertex,1);applyHeight(selected);choose(selected);syncReport()})
  on('Del',()=>{if(!selected)return;push();if(selected.seed)d.removed=[...(d.removed||[]),selected.seed];d.rows.splice(d.rows.indexOf(selected),1);choose(null);refresh()})
  on('Clear',()=>setMode('edit'))
  on('Fit',fit);on('Plus',()=>zoom(1.6));on('Minus',()=>zoom(.625));ui('Dim').oninput=redraw
@@ -12164,7 +12180,7 @@ const drawDesk=(()=>{
   if(data.type!=='OrbitSurvey1'||!Array.isArray(data.rows)||!Array.isArray(data.layers)||String(data.code)!==String(d.code)||d.box.some((v,i)=>Math.abs(v-data.box[i])>.1))bad()
   if(data.layers.some(l=>typeof l.name!=='string'||!/^#[a-f0-9]{6}$/i.test(l.color)))bad()
   if(data.rows.some(f=>!data.layers.some(l=>l.name===f.layer)||!Array.isArray(f.pts)||!f.pts.length||f.pts.some(a=>!Number.isFinite(a[0])||!Number.isFinite(a[1]))))bad()
-  if(data.grid){const g=data.grid;if(g.nx*g.ny!==g.z.length)bad();g.z=Float32Array.from(g.z,v=>v==null?NaN:v)}
+  if(data.quality&&!Array.isArray(data.quality.stats))bad();if(data.grid){const g=data.grid;if(g.nx*g.ny!==g.z.length)bad();g.z=Float32Array.from(g.z,v=>v==null?NaN:v)}
   push();roofGrid=prepared?.upper||null;heatImage=null;sheetFields(data.sheet||{},true);Object.assign(d,{quality:data.quality,removed:Array.isArray(data.removed)?data.removed:[],statement:data.statement,interval:data.interval,rows:data.rows,layers:data.layers,grid:data.grid,source:data.source});hidden=new Set(data.hidden||[])
   setMode('edit');refresh();ui('Setup').open=false;note('Draft restored · '+d.rows.length+' features')
  })}

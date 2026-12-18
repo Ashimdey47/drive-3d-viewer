@@ -847,7 +847,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio #dock #sources #outputs button[data-import]{border:1px dashed #54877b;background:#132c2b}
 #studio #dock #sources #outputs button[data-import] span{color:#94efcf;font-size:16px}
 #studio #dock #sources #outputs button[data-import]:hover{background:#20443c}
-#studio #stage aside #photoStatus:not([hidden]){display:block;color:#a1f2d4;margin-top:3px;font:600 12px/1.4 system-ui;letter-spacing:normal;text-transform:none;text-shadow:0 1px 3px #000;white-space:normal}
+#studio #stage aside #photoStatus:not([hidden]){display:block;width:fit-content;max-width:100%;padding:2px 6px;border-radius:5px;background:#061411d9;color:#a1f2d4;margin-top:3px;font:600 12px/1.4 system-ui;letter-spacing:normal;text-transform:none;text-shadow:0 1px 3px #000;white-space:normal}
 #studio #stage aside:has(#photoStatus:not([hidden])) #quality{display:none}
 @media(max-width:600px){#studio #stage aside #photoStatus:not([hidden]){font-size:11px}}
 #studio #statusBar[data-controls]{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;padding-block:5px}
@@ -1285,7 +1285,7 @@ function surfaceHit(x,y,skipCloud=false){
  const a=new T.Vector3(),b=new T.Vector3(),d=new T.Vector3(),pt=new T.Vector3()
  let best=null
  const overlays=project?.swipe?.rows||(project?drawnRows(project):[])
- const manual=project?.manualOrder||project?.swipe
+ const manual=stackOrdered(project)||project?.swipe
  const beneath=[]
  function intersect(row){
   const top=caster.intersectObject(row.group,true)[0]
@@ -1553,7 +1553,7 @@ function mapHit(clientX,clientY,tol){
    hit=featureHit(row,x,y,tol)
    if(hit)break
    region??=areaHit(row,x,y)
-  }else if((row.base||row.photo||row.surface)&&+row.alpha.value===100&&(project.manualOrder||project.swipe))break
+  }else if((row.base||row.photo||row.surface)&&+row.alpha.value===100&&(stackOrdered(project)||project.swipe))break
  }
  if(!hit)hit=region||surfaceHit(clientX,clientY,true)
  if(!hit)return
@@ -1767,7 +1767,7 @@ $('spacing').onchange=paint
 let legendKey='',priorSurface=''
 function levels(){
  const legend=$('legend')
- const front=project?.manualOrder?drawnRows(project).find(r=>r.base||r.surface||r.photo):null
+ const front=stackOrdered(project)?drawnRows(project).find(r=>r.base||r.surface||r.photo):null
  const active=front?.base?null:front||activeSurfaces()[0]
  const shade=layer.value==='height'
  const native=model?.userData.raster&&['','map'].includes(layer.value)
@@ -5417,9 +5417,9 @@ function drawContourLabels(svg){
  const v=new T.Vector3(),used=new Set()
  let opacity=1
  let blocked=0
- for(const r of (project.swipe?.rows||(project.manualOrder?drawnRows(project):project.rows))){
+ for(const r of (project.swipe?.rows||(stackOrdered(project)?drawnRows(project):project.rows))){
  if(project.swipe&&(r.surface||r.photo||r.base&&layerName(r)!=='Point cloud')&&+r.alpha.value===100)blocked=swipeEnd(r)
- if(!project.swipe&&project.manualOrder&&(r.surface||r.photo||(r.base&&layerName(r)!=='Point cloud'))){
+ if(!project.swipe&&stackOrdered(project)&&(r.surface||r.photo||(r.base&&layerName(r)!=='Point cloud'))){
  opacity*=1-r.alpha.value/100
  if(opacity<=0)break
  }
@@ -6235,6 +6235,10 @@ async function cloudOverlay(ctx,row,f,signal){
  size.oninput=()=>{row.group.children.forEach(o=>o.material.size=+size.value);dirty=true}
 }
 // The stack is listed front to back. The original survey stays the coordinate reference.
+// A flat photo has no terrain height. Draw it in layer order so ridges cannot hide it.
+function stackOrdered(ctx){
+ return ctx?.manualOrder||ctx?.rows.some(r=>r.photo&&r.check.checked&&r.group.visible&&+r.alpha.value>0&&isTiff(r.file))
+}
 function orderedRows(ctx){
  return [...ctx.rows,...(ctx.base?[ctx.base]:[])].filter(r=>r.check.checked).sort((a,b)=>b.order-a.order)
 }
@@ -6338,7 +6342,7 @@ $('swipe').onclick=$('swipePanel').onclick=()=>{
 }
 function renderSurvey(){
  const ctx=project
- if(!(ctx?.manualOrder||ctx?.swipe)||!model||draft)return renderer.render(scene,camera)
+ if(!(stackOrdered(ctx)||ctx?.swipe)||!model||draft)return renderer.render(scene,camera)
  const stack=ctx.swipe?[...ctx.swipe.rows].reverse():drawnRows(ctx).reverse()
  const saved=[model,...ctx.rows.map(r=>r.group)].map(o=>[o,o.visible])
  const auto=renderer.autoClear
@@ -6452,7 +6456,7 @@ function applyOrder(ctx,rows){
 }
 function layerName(row){return row.file.pdfMap?'PDF map':outputType(row.file)||row.file.name}
 function visibleLayer(ctx){
- if(ctx.manualOrder){
+ if(stackOrdered(ctx)){
  const top=drawnRows(ctx).find(r=>r.loaded||r.las?.job?.live)
  return top?.base?null:top
  }
@@ -7373,7 +7377,7 @@ async function renderRaster(ctx,row,file,tif,detail,signal,check){
  if(!sessionRasters.has(file)||preview.size>=sessionRasters.get(file).size)saveSessionRaster(file,preview)
  }
  const texture=tunePhoto(new T.DataTexture(out,w,h,T.RGBAFormat))
- const z=ctx.staging?0:min[2]-Math.max(.5,(max[2]-min[2])*.015)
+ const z=ctx.staging?0:center[2]
  const plane=quad(ctx,texture,[[left,top],[right,top],[left,bottom],[right,bottom]].map(p=>convert(...p)),z)
  row.photo=true;plane.userData.ortho=true;row.group.add(plane)
  if(!detail&&(largest>limit||row.fromPreview))row.plan=()=>watchPhoto(ctx,row,file,plane,tif)

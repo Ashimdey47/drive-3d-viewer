@@ -1,11 +1,21 @@
 # Orbit Capture for iPhone
 
-Orbit Capture 1.4 is a development build for a LiDAR-equipped iPhone running iOS 16 or later. The companion tool is in [Orbit](https://ashimdey47.github.io/drive-3d-viewer/). You can test it now with **iPhone LiDAR scan → Try a room**. The example is simulated.
+Orbit Capture 1.5 is a development build for a LiDAR-equipped iPhone running iOS 16 or later. The companion tool is in [Orbit](https://ashimdey47.github.io/drive-3d-viewer/). You can test it now with **iPhone LiDAR scan → Try a room**. The example is simulated.
+
+## Saving outdoor surveys
+
+Keep the previous installation and back up your ZIPs and any Raw- folders in Files before updating. Use the same signing account and app identifier.
+
+1. Select **Outside**, start the scan and wait for the LiDAR frame counter to rise.
+2. Select **Save terrain ZIP → Save ZIP**. Alternatively open **Review & save** to check the start, middle and last frames first.
+3. Keep the app open through the ZIP progress and verification. **Scan saved** shows the file name, size and location. Open **My scans** or **Share ZIP**. Review any warnings about incomplete motion or missing surface mesh.
+4. If saving failed, open **My scans → Recover**. Select the unfinished Raw folder by date and ID. Make space for a second copy first. Recovery keeps the original folder, so retry only once per survey unless the first attempt fails.
+5. If no manifest exists, choose **Recover terrain** only for outdoor scans. This can rebuild a description for matching 256 × 192 depth records with corresponding poses and a readable video. It cannot restore missing frames or complete an interrupted movie. It omits optional mesh data and room labels. Back up the original folder before removing anything.
 
 ## Install from a Windows PC
 
-1. Use the unsigned `OrbitCapture.ipa` provided with this guide. To fetch the same build from GitHub, sign in, open the [build](https://github.com/Ashimdey47/drive-3d-viewer/actions/runs/50463254726), and download the **Orbit-Capture-unsigned** artifact. Extract the outer ZIP once. Leave the IPA intact. If the artifact has expired, run **Build Orbit Capture** again from the repository’s Actions tab.
-2. You can verify the original IPA with `Get-FileHash -Algorithm SHA256 .\OrbitCapture.ipa` in PowerShell. For build 50463254726 the SHA-256 digest is `dcd491b38c2b36bd98898a7ade103a950af83a55f59aee09a3719863f17ca68a`.
+1. Use the unsigned `OrbitCapture.ipa` provided with this guide. To fetch the same build from GitHub, sign in, open the latest successful [Build Orbit Capture run](https://github.com/Ashimdey47/drive-3d-viewer/actions/workflows/orbit-capture.yml), and download the **Orbit-Capture-unsigned** artifact. Extract the outer ZIP once. Leave the IPA intact. If the artifact has expired, run **Build Orbit Capture** again from the repository’s Actions tab.
+2. You can verify the original IPA with `Get-FileHash -Algorithm SHA256 .\OrbitCapture.ipa` in PowerShell. Compare it with SHA256.txt in that build.
 3. Apple requires a signed app on your phone. One Windows option is [AltStore Classic’s official Windows setup guide](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows). This third-party installer uses your Apple account for personal signing. Review its terms before using it. Only enter credentials directly in the installer. Never send passwords or verification codes to anyone. Complete the phone trust and [Developer Mode steps](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device/) for your device.
 4. Save the IPA to the iPhone’s Files app using your preferred transfer method. With the phone connected to your PC and AltServer running, open AltStore Classic → My Apps → + and select the IPA. Allow the installation to finish. Keep AltServer available and [refresh before seven days](https://faq.altstore.io/altstore-classic/your-altstore) when using free signing. Opening the IPA by itself in Files will not install it.
 5. The app has been compiled for a physical iPhone. Installation, sensor timing and recording quality still need a real-device check. No App Store listing, Apple signing identity or subscription is included.

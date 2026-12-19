@@ -4,97 +4,7 @@ import Metal
 import ARKit
 import AVFoundation
 import CoreMotion
-import zlib
 import simd
-
-private let fm = FileManager.default
-private let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-private func issue(_ text: String) -> NSError {
-    NSError(domain: "OrbitCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
-}
-private func freeBytes() -> Int64 {
-    (try? documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
-}
-extension Data {
-    mutating func le<T: FixedWidthInteger>(_ value: T) {
-        var v = value.littleEndian
-        Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
-    }
-    mutating func f32(_ value: Float) { le(value.bitPattern) }
-}
-
-// Each stored entry is streamed. Small surveys are regular ZIP32 files.
-// When a size or offset reaches the 32-bit sentinel, include the ZIP64 value.
-enum ScanArchive {
-    static func pack(_ dir: URL, _ dest: URL) throws {
-        let tmp = dir.appendingPathComponent("building.tmp")
-        try Data().write(to: tmp)
-        let out = try FileHandle(forWritingTo: tmp)
-        defer { try? out.close() }
-        var central = Data()
-        var names = ["manifest.json", "depth.bin", "imu.csv", "poses.csv", "video.mp4"]
-        if fm.fileExists(atPath: dir.appendingPathComponent("surfaces.ply").path) { names.append("surfaces.ply") }
-        let limit = UInt64(UInt32.max)
-        var wide = false
-        for name in names {
-            let src = try FileHandle(forReadingFrom: dir.appendingPathComponent(name))
-            defer { try? src.close() }
-            let start = try out.offset(), size = try src.seekToEnd()
-            guard size > 0 else { throw issue("A survey stream is empty.") }
-            try src.seek(toOffset: 0)
-            if size >= limit || start >= limit { wide = true }
-            func header(_ crc: UInt32, _ index: Bool) -> Data {
-                var h = Data(), ext = Data()
-                if size >= limit { ext.le(size); ext.le(size) }
-                if index && start >= limit { ext.le(start) }
-                let version: UInt16 = ext.isEmpty ? 20 : 45
-                h.le(index ? UInt32(0x02014b50) : UInt32(0x04034b50))
-                if index { h.le(version) }
-                for v: UInt16 in [version, 0, 0, 0, 33] { h.le(v) }
-                h.le(crc); h.le(UInt32(clamping:size)); h.le(UInt32(clamping:size))
-                h.le(UInt16(name.utf8.count)); h.le(UInt16(ext.isEmpty ? 0 : 4 + ext.count))
-                if index {
-                    h.le(UInt16(0)); h.le(UInt16(0)); h.le(UInt16(0))
-                    h.le(UInt32(0)); h.le(UInt32(clamping:start))
-                }
-                h.append(contentsOf: name.utf8)
-                if !ext.isEmpty { h.le(UInt16(1)); h.le(UInt16(ext.count)); h.append(ext) }
-                return h
-            }
-            try out.write(contentsOf: header(0,false))
-            var crc: uLong = 0
-            while let chunk = try src.read(upToCount: 1024 * 1024), !chunk.isEmpty {
-                crc = chunk.withUnsafeBytes { buf in
-                    crc32(crc, buf.bindMemory(to: Bytef.self).baseAddress, uInt(chunk.count))
-                }
-                try out.write(contentsOf: chunk)
-            }
-            let end = try out.offset()
-            try out.seek(toOffset: start)
-            try out.write(contentsOf: header(UInt32(crc),false))
-            try out.seek(toOffset: end)
-            central.append(header(UInt32(crc),true))
-        }
-        let at = try out.offset()
-        try out.write(contentsOf: central)
-        var tail = Data()
-        if wide || at >= limit {
-            tail.le(UInt32(0x06064b50)); tail.le(UInt64(44))
-            tail.le(UInt16(45)); tail.le(UInt16(45)); tail.le(UInt64(0))
-            tail.le(UInt64(names.count)); tail.le(UInt64(names.count))
-            tail.le(UInt64(central.count)); tail.le(at)
-            tail.le(UInt32(0x07064b50)); tail.le(UInt32(0))
-            tail.le(at + UInt64(central.count)); tail.le(UInt32(1))
-        }
-        tail.le(UInt32(0x06054b50)); tail.le(UInt32(0))
-        tail.le(UInt16(names.count)); tail.le(UInt16(names.count))
-        tail.le(UInt32(central.count)); tail.le(UInt32(clamping:at)); tail.le(UInt16(0))
-        try out.write(contentsOf: tail)
-        try out.synchronize()
-        try out.close()
-        try fm.moveItem(at: tmp, to: dest)
-    }
-}
 
 private typealias XY = SIMD2<Float>
 private typealias XYZ = SIMD3<Float>
@@ -653,7 +563,7 @@ private final class SurveyReviewController: UITableViewController {
     private var cards = [Int:UITableViewCell]()
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = survey.live ? "Review survey" : "Scan details"
+        title = survey.live ? (survey.info.mode == "outside" ? "Terrain" : "Review survey") : "Scan details"
         tableView.rowHeight = 224
         if survey.live {
             isModalInPresentation = true
@@ -671,8 +581,16 @@ private final class SurveyReviewController: UITableViewController {
     }
     @objc private func back() { finish(false) }
     private func finish(_ save: Bool) {
-        let names = survey.names, callback = close
-        navigationController?.dismiss(animated:true) { callback?(names,save) }
+        guard let callback = close else { return }
+        close = nil
+        let names = survey.names
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        navigationItem.leftBarButtonItem?.isEnabled = false
+        // Commit the request even if UIKit interrupts the dismissal animation.
+        callback(names,save)
+        dismiss(animated:true) { [weak presenter = navigationController?.presentingViewController as? CaptureController] in
+            presenter?.showPendingResult()
+        }
     }
     @objc private func save() {
         let gaps = survey.gaps
@@ -773,6 +691,85 @@ private struct ScanItem {
 }
 private final class LibraryController: UITableViewController {
     private var files = [ScanItem]()
+
+    private var unfinished = [URL]()
+    private var recovering = false
+    private lazy var retryButton = UIBarButtonItem(title:"Recover",style:.plain,target:self,action:#selector(recoverMenu))
+    private func refreshRecovery() throws {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey,.isSymbolicLinkKey,.contentModificationDateKey]
+        let raw = try fm.contentsOfDirectory(at:documents,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles)
+        unfinished = raw.filter { url in
+            let name = url.lastPathComponent
+            guard name.hasPrefix("Raw-"), UUID(uuidString:String(name.dropFirst(4))) != nil,
+                  let v = try? url.resourceValues(forKeys:keys), v.isDirectory == true, v.isSymbolicLink == false else { return false }
+            return true
+        }.sorted { folderDate($0) > folderDate($1) }
+        retryButton.title = "Recover (\(unfinished.count))"
+        let exitButton = UIBarButtonItem(barButtonSystemItem:.done,target:self,action:#selector(done))
+        navigationItem.leftBarButtonItems = unfinished.isEmpty ? [exitButton] : [exitButton,retryButton]
+    }
+    private func folderDate(_ dir:URL) -> Date {
+        (try? dir.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+    @objc private func recoverMenu() {
+        guard !recovering else { return }
+        let a = UIAlertController(title:"Recover a recording",message:"Choose an unfinished folder. Recovery creates a new ZIP and keeps the original files. Check available storage first.",preferredStyle:.actionSheet)
+        for url in unfinished {
+            let stamp = folderDate(url).formatted(date:.abbreviated,time:.shortened)
+            let id = url.lastPathComponent.dropFirst(4).prefix(4)
+            a.addAction(UIAlertAction(title:"\(stamp) · \(id)",style:.default) { [weak self] _ in
+                guard let self = self else { return }
+                if fm.fileExists(atPath:url.appendingPathComponent("manifest.json").path) { self.retry(url); return }
+                let c = UIAlertController(title:"Recover as outside terrain?",message:"This folder has no scan description. Only choose this for an outdoor survey. Orbit will check the original depth records and poses before rebuilding the ZIP.",preferredStyle:.alert)
+                c.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+                c.addAction(UIAlertAction(title:"Recover terrain",style:.default) { [weak self] _ in self?.retry(url) })
+                self.present(c,animated:true)
+            })
+        }
+        a.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+        a.popoverPresentationController?.barButtonItem = retryButton
+        present(a,animated:true)
+    }
+    private func retry(_ dir: URL) {
+        guard !recovering, unfinished.contains(dir) else { return }
+        recovering = true
+        isModalInPresentation = true
+        navigationController?.isModalInPresentation = true
+        tableView.isUserInteractionEnabled = false
+        navigationItem.leftBarButtonItems?.forEach { $0.isEnabled = false }
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        title = "Recovering…"
+        UIApplication.shared.isIdleTimerDisabled = true
+        let out = documents.appendingPathComponent("Orbit-recovered-\(dir.lastPathComponent.dropFirst(4).prefix(4))-\(UUID().uuidString.prefix(6)).orbit.zip")
+        Task {
+            do {
+                let video = dir.appendingPathComponent("video.mp4")
+                _ = try ScanArchive.bytes(video)
+                let tracks = try await AVURLAsset(url:video).loadTracks(withMediaType:.video)
+                guard !tracks.isEmpty else { throw issue("The video stream did not finish recording.") }
+                try await Task.detached(priority:.userInitiated) {
+                    try ScanArchive.pack(dir,out,recover:true)
+                    _ = try ScanReview.open(out)
+                }.value
+                endRetry()
+                showError("Recovered \(out.lastPathComponent). The original Raw folder is unchanged. Check the ZIP in Orbit before clearing any files.")
+            } catch {
+                endRetry()
+                showError(error.localizedDescription + " Keep the Raw folder in Files.")
+            }
+        }
+    }
+    private func endRetry() {
+        recovering = false
+        isModalInPresentation = false
+        navigationController?.isModalInPresentation = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        title = "My scans"
+        tableView.isUserInteractionEnabled = true
+        navigationItem.leftBarButtonItems?.forEach { $0.isEnabled = true }
+        reload()
+    }
+
     var changed: ((URL?)->Void)?
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -784,6 +781,7 @@ private final class LibraryController: UITableViewController {
     override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); reload() }
     private func reload() {
         do {
+            try refreshRecovery()
             files = try ScanItem.list(); changed?(files.first?.url)
             tableView.reloadData(); navigationItem.rightBarButtonItem?.isEnabled = !files.isEmpty
         } catch { showError(error.localizedDescription) }
@@ -1034,40 +1032,66 @@ final class Take {
         block.append(pixels)
         try depth.write(contentsOf: block)
     }
-    func finish(_ done: @escaping (Result<URL, Error>) -> Void) {
-        do {
-            try imu.write(contentsOf: motionBuffer)
-            try imu.close(); try poses.close(); try depth.close()
-            guard count > 0, frames > 0, gyro > 0, accel > 0 else {
-                throw issue("Insufficient LiDAR, video or IMU data. Allow Motion & Fitness and Camera access, then scan for longer.")
-            }
-            video.markAsFinished()
-            movie.finishWriting { [self] in
+    private func writeManifest(_ triangles: Int) throws {
+        let roomData = try JSONSerialization.jsonObject(with:JSONEncoder().encode(usedTags))
+        let info: [String: Any] = [
+            "rooms":roomData,
+            "app":"1.5.0", "parts":parts, "meshFaces":triangles, "filtered":filtered, "surfaceOnly":true,
+            "format":"OrbitCapture", "version":1, "mode":mode, "created":ISO8601DateFormatter().string(from: date),
+            "surfaceMap":room.planes.filter { $0.hits >= 3 }.sorted { $0.visits > $1.visits }.prefix(192).map { $0.json }, "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
+            "accelerometer":accel, "gyroscope":gyro, "timeBase":"active seconds from first ARFrame, pauses excluded",
+            "coordinates":"ARKit gravity Y-up, camera looks down -Z, metres, local",
+            "record":"LE float64 seconds, 16 float32 camera-to-world column major, 4 float32 depth fx fy cx cy. Pixels row-major uint16 mm, uint8 confidence, RGB8.",
+            "imu":"device axes, acceleration in g, gyro radians/s", "poseIntrinsics":"native video pixels before display rotation"
+        ]
+        try JSONSerialization.data(withJSONObject:info,options:[.sortedKeys]).write(to:dir.appendingPathComponent("manifest.json"),options:.atomic)
+    }
+    func finish(_ progress: @escaping (String)->Void, _ done: @escaping (Result<(URL,String), Error>) -> Void) {
+        var problem: Error?
+        do { try imu.write(contentsOf:motionBuffer) } catch { problem = error }
+        for file in [imu,poses,depth] {
+            do { try file.close() } catch { if problem == nil { problem = error } }
+        }
+        guard count > 0, frames > 0 else {
+            if movie.status == .writing { movie.cancelWriting() }
+            return done(.failure(issue("No complete LiDAR and video frames. Wait for the frame counter before saving.")))
+        }
+        guard movie.status == .writing else { return done(.failure(movie.error ?? issue("The video writer stopped."))) }
+        // A closed camera stream and a minimal manifest are sufficient to
+        // retry a failed ZIP. Never discard the depth stream for a mesh fault.
+        let streamError = problem
+        video.markAsFinished()
+        movie.finishWriting { [self] in
+            DispatchQueue.global(qos:.userInitiated).async { [self] in
                 do {
                     guard movie.status == .completed else { throw movie.error ?? issue("Video not completed.") }
-                    let triangles = try writeSurfaces(mesh,dir)
+                    try writeManifest(0)
+                    if let e = streamError { throw e }
+                    var notes = [String]()
+                    if gyro == 0 || accel == 0 { notes.append("Motion samples incomplete. Check Motion & Fitness access.") }
+                    if !mesh.isEmpty {
+                        progress("Preparing the surface…")
+                        do {
+                            let triangles = try writeSurfaces(mesh,dir)
+                            if triangles > 0 { try writeManifest(triangles) }
+                        } catch {
+                            // The base manifest references no PLY, so a partial
+                            // surface can never be packed into a finished survey.
+                            notes.append("Mesh unavailable. Use the saved LiDAR frames in Orbit.")
+                        }
+                    }
                     mesh.removeAll()
-                    let roomData = try JSONSerialization.jsonObject(with:JSONEncoder().encode(usedTags))
-                    let info: [String: Any] = [
-                        "rooms":roomData,
-                        "app":"1.4.0", "parts":parts, "meshFaces":triangles, "filtered":filtered, "surfaceOnly":true,
-                        "format":"OrbitCapture", "version":1, "mode":mode, "created":ISO8601DateFormatter().string(from: date),
-                        "surfaceMap":room.planes.filter { $0.hits >= 3 }.sorted { $0.visits > $1.visits }.prefix(192).map { $0.json }, "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
-                        "accelerometer":accel, "gyroscope":gyro, "timeBase":"active seconds from first ARFrame, pauses excluded",
-                        "coordinates":"ARKit gravity Y-up, camera looks down -Z, metres, local",
-                        "record":"LE float64 seconds, 16 float32 camera-to-world column major, 4 float32 depth fx fy cx cy. Pixels row-major uint16 mm, uint8 confidence, RGB8.",
-                        "imu":"device axes, acceleration in g, gyro radians/s", "poseIntrinsics":"native video pixels before display rotation"
-                    ]
-                    try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys]).write(to: dir.appendingPathComponent("manifest.json"))
-                    try ScanArchive.pack(dir, output)
-                    try? fm.removeItem(at: dir)
-                    done(.success(output))
+                    try ScanArchive.pack(dir,output) { progress("Saving ZIP  ·  \($0)%") }
+                    progress("Checking saved scan…")
+                    let check = try ScanReview.open(output)
+                    guard check.info.records == count, check.info.mode == mode else { throw issue("Could not verify the saved scan.") }
+                    try? fm.removeItem(at:dir)
+                    done(.success((output,notes.joined(separator:" "))))
                 } catch { done(.failure(error)) }
             }
-        } catch { movie.cancelWriting(); done(.failure(error)) }
+        }
     }
 }
-
 
 final class Recorder: NSObject, ARSessionDelegate {
     let queue = DispatchQueue(label: "Orbit.capture", qos: .userInitiated)
@@ -1076,6 +1100,7 @@ final class Recorder: NSObject, ARSessionDelegate {
     private var current: Take?
     private var pending: String?
     private var saving = false
+    private var showResult = false
     private var lastGuide = -1.0
     private var lastCheck = -1.0
     private var resumeRequested = false
@@ -1099,6 +1124,7 @@ final class Recorder: NSObject, ARSessionDelegate {
     func start(_ mode: String) {
         queue.async { [self] in
             guard !saving, current == nil, pending == nil else { return }
+            showResult = false
             guard motion.isAccelerometerAvailable && motion.isGyroAvailable else { return report("idle", "Gyroscope and accelerometer required.") }
             guard freeBytes() > 900_000_000 else { return report("idle", "Free at least 900 MB before recording.") }
             pending = mode; previewText = ""; lostAt = nil; goodSince = nil
@@ -1141,7 +1167,7 @@ final class Recorder: NSObject, ARSessionDelegate {
                 startMotion()
             }
             guard let take = current else {
-                if pending == nil {
+                if pending == nil && !showResult {
                     let text = good ? "LiDAR ready  ·  Hold upright and move slowly" : "Finding surfaces  ·  Move slowly in good light"
                     if text != previewText { previewText = text; report("idle",text) }
                 }
@@ -1157,7 +1183,7 @@ final class Recorder: NSObject, ARSessionDelegate {
                 if requireOverlap, let old = take.lastView {
                     if !old.matches(take.room.returns(frame)) {
                         matched = 0
-                        report("waiting","Face the last scanned wall from the same spot. Hold still.")
+                        report("waiting","Face the last scanned surface from the same spot. Hold still.")
                         return
                     }
                     matched += 1
@@ -1209,7 +1235,7 @@ final class Recorder: NSObject, ARSessionDelegate {
     }
     func pause(_ background: Bool = false) {
         queue.async { [weak self] in
-            self?.hold(background ? "Return to the last wall to continue." : "Keep the last area in view.",relocalize:background)
+            self?.hold(background ? "Return to the last surface to continue." : "Keep the last area in view.",relocalize:background)
         }
     }
     func resume() {
@@ -1250,11 +1276,20 @@ final class Recorder: NSObject, ARSessionDelegate {
     }
     func acceptReview(_ names:[String],save:Bool) {
         queue.async { [weak self] in
-            guard let self = self, let t = self.current, t.paused else { return }
-            for i in names.indices where i < t.tags.count { t.tags[i].name = names[i] }
+            guard let self = self, !self.saving else { return }
+            guard let t = self.current else {
+                if !self.showResult { self.report("idle","No active recording. Check My scans for finished or unfinished files.") }
+                return
+            }
+            if !t.paused { self.hold("Preparing the recording.") }
+            if t.mode == "room" {
+                for i in names.indices where i < t.tags.count { t.tags[i].name = names[i] }
+            }
             if save { self.finish("") }
-            else if let r = t.tags.last {
-                DispatchQueue.main.async { [weak self] in self?.tagUpdate?(r) }
+            else {
+                if t.mode == "room", let r = t.tags.last {
+                    DispatchQueue.main.async { [weak self] in self?.tagUpdate?(r) }
+                }
                 self.report("hold","Paused. Return to the last view to continue.")
             }
         }
@@ -1267,17 +1302,20 @@ final class Recorder: NSObject, ARSessionDelegate {
         guard let take = current else { return report("idle", reason.isEmpty ? "No frames recorded yet." : reason) }
         current = nil
         saving = true; resumeRequested = false; previewText = ""
-        report("saving","Combining surfaces, video, depth and motion…")
-        take.finish { [weak self] result in
+        report("saving","Finishing the video…")
+        take.finish({ [weak self] text in self?.report("saving",text) }) { [weak self] result in
             self?.queue.async { [weak self] in
                 guard let self = self else { return }
                 self.saving = false
+                self.showResult = true
                 switch result {
-                case .success(let url):
-                    let note = reason.isEmpty ? "Saved to Files" : "Partial scan · " + reason
-                    self.report("done",note+"  ·  Share the ZIP as a document",url)
+                case .success(let (url, extra)):
+                    let note = reason.isEmpty ? "Saved to My scans" : "Partial scan saved · " + reason
+                    let bytes = (try? ScanArchive.bytes(url)) ?? 0
+                    let size = ByteCountFormatter.string(fromByteCount:Int64(bytes),countStyle:.file)
+                    self.report("done",note+"  ·  "+size+(extra.isEmpty ? "" : "\n"+extra),url)
                 case .failure(let e):
-                    self.report("idle",e.localizedDescription+" Raw files remain in Files.")
+                    self.report("failed",e.localizedDescription+"\nOpen My scans → Recover. Keep "+take.dir.lastPathComponent+" in Files.")
                 }
             }
         }
@@ -1310,6 +1348,7 @@ final class CaptureController: UIViewController {
     }
     @objc private func manageScans() {
         if state == "record" || state == "hold" {
+            if modes.selectedSegmentIndex == 1 { saveTerrain(); return }
             let sheet = UIAlertController(title:currentName,message:"Start the next room as you pass through its doorway. Keep recording for overlap.",preferredStyle:.actionSheet)
             for fresh in [false,true] {
                 sheet.addAction(UIAlertAction(title:fresh ? "Start next room" : "Rename current room",style:.default) { [weak self] _ in
@@ -1321,10 +1360,44 @@ final class CaptureController: UIViewController {
             sheet.popoverPresentationController?.sourceView = manage
             sheet.popoverPresentationController?.sourceRect = manage.bounds
             present(sheet,animated:true)
-        } else if state == "idle" || state == "done" {
+        } else if state == "idle" || state == "done" || state == "failed" {
             let library = LibraryController(style:.insetGrouped)
             library.changed = { [weak self] url in self?.last = url; self?.share.isHidden = url == nil }
             present(UINavigationController(rootViewController:library),animated:true)
+        }
+    }
+    private var resultAlert: UIAlertController?
+    private func showResult(_ file: URL?, _ text: String) {
+        let details = file.map { text + "\n\nFiles → On My iPhone → Orbit Capture\n" + $0.lastPathComponent } ?? text
+        let alert = UIAlertController(title:file == nil ? "ZIP could not be saved" : "Scan saved",message:details,preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"OK",style:.cancel))
+        alert.addAction(UIAlertAction(title:"My scans",style:.default) { [weak self] _ in self?.manageScans() })
+        if let url = file {
+            alert.addAction(UIAlertAction(title:"Share ZIP",style:.default) { [weak self] _ in self?.shareFile(url) })
+        }
+        resultAlert = alert
+        showPendingResult()
+    }
+    @objc fileprivate func showPendingResult() {
+        guard let alert = resultAlert, UIApplication.shared.applicationState == .active, presentedViewController == nil, view.window != nil else { return }
+        resultAlert = nil
+        present(alert,animated:true)
+    }
+    private func saveTerrain() {
+        guard !reviewing else { return }
+        reviewing = true
+        recorder.review { [weak self] scan in
+            guard let self = self else { return }
+            self.reviewing = false
+            guard let scan = scan, scan.info.mode == "outside" else {
+                self.status.text = "No outdoor depth frames yet. Wait for tracking and the frame counter."
+                return
+            }
+            let info = scan.info
+            let alert = UIAlertController(title:"Save terrain ZIP?",message:"\(info.records) LiDAR frames · \(Int(info.seconds)) s\nThis finishes your survey and saves it on this iPhone.",preferredStyle:.alert)
+            alert.addAction(UIAlertAction(title:"Stay paused",style:.cancel))
+            alert.addAction(UIAlertAction(title:"Save ZIP",style:.default) { [weak self] _ in self?.recorder.acceptReview([],save:true) })
+            self.present(alert,animated:true)
         }
     }
     private var reviewing = false
@@ -1467,7 +1540,7 @@ final class CaptureController: UIViewController {
         camera.session.delegateQueue = recorder.queue
         camera.session.delegate = recorder
         brandLabel.font = .systemFont(ofSize: 21, weight: .bold)
-        brandLabel.text = " Orbit 1.4 "
+        brandLabel.text = " Orbit 1.5 "
         brandLabel.textColor = mint
         brandLabel.backgroundColor = UIColor.black.withAlphaComponent(0.68)
         brandLabel.layer.cornerRadius = 13; brandLabel.clipsToBounds = true
@@ -1527,7 +1600,7 @@ final class CaptureController: UIViewController {
         share.isHidden = last == nil
         recorder.update = { [weak self] state, text, file in
             guard let self = self else { return }
-            if state == "record" && (self.state == "idle" || self.state == "done") {
+            if state == "record" && (self.state == "idle" || self.state == "done" || self.state == "failed") {
                 self.displayRoom(RoomTag(name:"Room 1",start:0,end:0))
             }
             self.state = state
@@ -1535,7 +1608,8 @@ final class CaptureController: UIViewController {
             let holding = state == "hold", checking = state == "waiting"
             let active = self.recording || checking || holding
             self.modes.isHidden = active || state == "saving"
-            self.manage.isHidden = state == "saving" || checking || (active && self.modes.selectedSegmentIndex != 0)
+            self.manage.isHidden = state == "saving" || checking
+            if active && self.modes.selectedSegmentIndex == 1 { self.manage.setTitle("Save terrain ZIP",for:.normal) }
             self.coverage.isHidden = !active || self.modes.selectedSegmentIndex != 0
             if !active { self.manage.setTitle("My scans  ·  Storage",for:.normal) }
             if let file = file { self.last = file }
@@ -1543,6 +1617,7 @@ final class CaptureController: UIViewController {
             self.meshGuide.visible = self.showing && self.recording
             let hint = self.recording && self.showing && self.modes.selectedSegmentIndex == 0 ? "\nSweep down for floor, up for ceiling" : ""
             self.status.text = text + hint
+            if state == "failed" || state == "done" { self.showResult(file,text) }
             let title = self.recording ? "Pause survey" : holding ? "Continue survey" : checking ? "Cancel resume" : state == "saving" ? "Saving…" : "Start scan"
             self.capture.setTitle(title,for:.normal)
             self.capture.tintColor = self.recording ? .systemOrange : self.mint
@@ -1556,6 +1631,7 @@ final class CaptureController: UIViewController {
                 UIApplication.shared.endBackgroundTask(self.background); self.background = .invalid
             }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(showPendingResult), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pauseSession), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resumeSession), name: UIApplication.willEnterForegroundNotification, object: nil)
         resumeSession()
@@ -1625,6 +1701,9 @@ final class CaptureController: UIViewController {
             return
         }
         guard let url = last else { return }
+        shareFile(url)
+    }
+    private func shareFile(_ url: URL) {
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = share
         present(vc, animated: true)

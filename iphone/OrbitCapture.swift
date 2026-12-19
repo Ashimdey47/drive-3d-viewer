@@ -579,7 +579,7 @@ private struct ReviewInfo: Codable {
 private struct ScanReview {
     let file: URL
     let base: UInt64
-    let info: ReviewInfo
+    var info: ReviewInfo
     let live: Bool
     var names: [String] { info.rooms?.map { $0.name } ?? [] }
     var gaps: [String] {
@@ -736,7 +736,7 @@ private final class SurveyReviewController: UITableViewController {
                     let thumb = survey.frame(id)
                     DispatchQueue.main.async { [weak image] in image?.image = thumb }
                 }
-            } else { image.image = UIImage(systemName:"camera.metering.unknown"); image.tintColor = .systemOrange }
+            } else { image.image = UIImage(systemName:"camera.fill"); image.tintColor = .systemOrange }
         }
         cell.selectionStyle = survey.live && r != nil ? .default : .none
         if cards.count >= 8 { cards.removeAll() }

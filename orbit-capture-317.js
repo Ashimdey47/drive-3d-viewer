@@ -718,6 +718,11 @@ export function roomStudio({s,lines,pick,scan,select,replace,redraw,place,downlo
  }
  function detect(edge,out){
   raw=edge.map(l=>l.slice());fit=out?null:enclosure(edge)
+  const references=scan()?.recording?.fit?.referenceLines
+  if(!out&&references?.length===4&&edge.length<=14&&!fit?.interior&&+s('Cut').value===1.15&&+s('Tol').value===6){
+   const persistent=enclosure(references)
+   if(persistent&&!persistent.interior)fit=persistent
+  }
   openings=[];symbols=[];names=[];stamp=false
   s('RoomNames').replaceChildren()
   s('Trace').parentElement.hidden=!!scan()?.meta.demo

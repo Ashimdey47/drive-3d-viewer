@@ -507,7 +507,350 @@ final class WallOverlay: UIView {
     }
 }
 
+
+// Room labels stay attached to the original LiDAR frame range. A view
+// count measures observations of a plane, never a percentage of room area.
+private struct RoomTag: Codable {
+    var name: String
+    let start: Int
+    var end: Int
+    var wall = [Int](), floor = [Int](), ceiling = [Int]()
+    var path = [[Float]]()
+    var wallCount = 0, floorCount = 0, ceilingCount = 0
+    var views: String { "Walls \(wallCount)   ·   Floor \(floorCount)   ·   Ceiling \(ceilingCount)" }
+    var missing: String {
+        [wallCount == 0 ? "walls" : "",floorCount == 0 ? "floor" : "",ceilingCount == 0 ? "ceiling" : ""].filter { !$0.isEmpty }.joined(separator:", ")
+    }
+    private static func mark(_ indices: inout [Int],_ frame: Int,_ count: inout Int) {
+        count += 1
+        if indices.count < 32 { indices.append(frame) }
+        else {
+            // Keep samples spread over the visit, including the latest view.
+            let k = (UInt64(count) &* 2654435761) & 0xffffffff
+            let i = Int((k * UInt64(count)) >> 32)
+            if i < 31 { indices[i] = frame }
+            indices[31] = frame
+        }
+    }
+    mutating func observe(_ frame: ARFrame,_ points: [XYZ],_ id: Int,_ floorLevel: Float?) {
+        end = id+1
+        let cam = frame.camera.transform, eye = xyz(cam.columns.3), aim = -xyz(cam.columns.2)
+        let xy = [eye.x,-eye.z]
+        if path.count < 48 && (path.isEmpty || hypotf(path.last![0]-xy[0],path.last![1]-xy[1]) > 0.26) { path.append(xy) }
+        guard points.count >= 90 else { return }
+        // A broad band of co-planar depth samples is stronger evidence than
+        // the tilt of the phone. Restrict samples to the centre of this view.
+        var bins = [Int:Int]()
+        let ahead = SIMD2<Float>(aim.x,aim.z)
+        let forward = ahead / max(simd_length(ahead),0.01)
+        for p in points {
+            let v = p-eye
+            let d = simd_dot(aim,v)
+            guard d > 0.26, simd_length_squared(v) < d*d*1.22 else { continue }
+            let z: Float
+            if abs(aim.y) < 0.44 {
+                z = simd_dot(forward,ground(v))
+            } else {
+                if aim.y < 0 {
+                    guard v.y < -0.62, abs(p.y-(floorLevel ?? p.y)) < 0.20 || v.y < -1.05 else { continue }
+                } else { guard v.y > 0.50 else { continue } }
+                z = v.y
+            }
+            bins[Int((z*20).rounded()), default:0] += 1
+        }
+        let support = bins.map { key,value in value + (bins[key+1] ?? 0) }.max() ?? 0
+        if abs(aim.y) < 0.44 {
+            if support >= 55 { Self.mark(&wall,id,&wallCount) }
+        } else if support >= 85 {
+            if aim.y < 0 { Self.mark(&floor,id,&floorCount) }
+            else { Self.mark(&ceiling,id,&ceilingCount) }
+        }
+    }
+}
+private struct ReviewInfo: Codable {
+    let width: Int, height: Int, records: Int
+    let seconds: Double
+    let mode: String
+    var rooms: [RoomTag]?
+    var parts: Int?
+    var videoFrames: Int?
+    var meshFaces: Int?
+}
+private struct ScanReview {
+    let file: URL
+    let base: UInt64
+    let info: ReviewInfo
+    let live: Bool
+    var names: [String] { info.rooms?.map { $0.name } ?? [] }
+    var gaps: [String] {
+        (info.rooms ?? []).compactMap { $0.missing.isEmpty ? nil : $0.name + " — " + $0.missing }
+    }
+    // The app writes manifest.json and depth.bin first, as stored entries.
+    // Seek directly to a thumbnail, even for a multi-gigabyte survey.
+    static func open(_ url: URL) throws -> ScanReview {
+        let f = try FileHandle(forReadingFrom:url)
+        defer { try? f.close() }
+        func read(_ n: Int) throws -> Data {
+            guard let d = try f.read(upToCount:n), d.count == n else { throw issue("Incomplete survey.") }
+            return d
+        }
+        func header(_ name: String) throws -> Int {
+            let b = [UInt8](try read(30))
+            func word(_ i: Int) -> Int { Int(b[i]) + (Int(b[i+1]) << 8) }
+            guard word(0) == 0x4b50, word(2) == 0x0403, word(8) == 0, word(26) == name.utf8.count,
+                  try read(word(26)) == Data(name.utf8) else { throw issue("Choose the original Orbit Capture ZIP.") }
+            let extra = word(28)
+            if extra > 0 { _ = try read(extra) }
+            return word(18) + (word(20) << 16)
+        }
+        let n = try header("manifest.json")
+        guard n > 0, n <= 524288 else { throw issue("Unsupported scan manifest.") }
+        let info = try JSONDecoder().decode(ReviewInfo.self,from:read(n))
+        _ = try header("depth.bin")
+        let at = try f.offset()
+        guard (2...1024).contains(info.width), (2...1024).contains(info.height),
+              (1...10000000).contains(info.records), info.seconds.isFinite, info.seconds >= 0, info.seconds < 1e8,
+              (info.rooms?.count ?? 0) <= 128,
+              try f.seekToEnd() >= at + UInt64((88+6*info.width*info.height)*info.records)
+        else { throw issue("Invalid or incomplete scan.") }
+        return ScanReview(file:url,base:at,info:info,live:false)
+    }
+    func frame(_ index: Int) -> UIImage? {
+        let w = info.width, h = info.height, n = w*h
+        guard index >= 0, index < info.records, n > 0, let f = try? FileHandle(forReadingFrom:file) else { return nil }
+        defer { try? f.close() }
+        do {
+            try f.seek(toOffset:base+UInt64(index*(88+6*n)+88))
+            guard let block = try f.read(upToCount:6*n), block.count == 6*n else { return nil }
+            let bytes = [UInt8](block)
+            var pixels = [UInt8](repeating:255,count:4*n)
+            for i in 0..<n {
+                for channel in 0..<3 { pixels[4*i+channel] = bytes[i*6+3+channel] }
+            }
+            guard let src = CGDataProvider(data:Data(pixels) as CFData),
+                  let image = CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),provider:src,decode:nil,shouldInterpolate:true,intent:.defaultIntent)
+            else { return nil }
+            return UIImage(cgImage:image,scale:1,orientation:.right)
+        } catch { return nil }
+    }
+}
+
+private func roomPrompt(_ host: UIViewController, initial: String, fresh: Bool, apply: @escaping (String) -> Void) {
+    let alert = UIAlertController(title:fresh ? "Start next room" : "Name this room",message:"Living room, Kitchen, Veranda or your own name",preferredStyle:.alert)
+    alert.addTextField { box in box.text = initial; box.clearButtonMode = .always; box.autocapitalizationType = .words }
+    alert.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+    alert.addAction(UIAlertAction(title:fresh ? "Start room" : "Save name",style:.default) { [weak alert] _ in
+        let value = alert?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        if !value.isEmpty { apply(String(value.prefix(44))) }
+    })
+    host.present(alert,animated:true)
+}
+
+
+private final class SurveyReviewController: UITableViewController {
+    var survey: ScanReview!
+    var close: (([String],Bool)->Void)?
+    private var cards = [Int:UITableViewCell]()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = survey.live ? "Review survey" : "Scan details"
+        tableView.rowHeight = 224
+        if survey.live {
+            isModalInPresentation = true
+            navigationController?.isModalInPresentation = true
+            navigationItem.leftBarButtonItem = UIBarButtonItem(title:"Go back",style:.plain,target:self,action:#selector(back))
+            navigationItem.rightBarButtonItem = UIBarButtonItem(title:"Save ZIP",style:.done,target:self,action:#selector(save))
+        } else {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem:.action,target:self,action:#selector(share))
+        }
+    }
+    @objc private func share() {
+        let a = UIActivityViewController(activityItems:[survey.file],applicationActivities:nil)
+        a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(a,animated:true)
+    }
+    @objc private func back() { finish(false) }
+    private func finish(_ save: Bool) {
+        let names = survey.names, callback = close
+        navigationController?.dismiss(animated:true) { callback?(names,save) }
+    }
+    @objc private func save() {
+        let gaps = survey.gaps
+        if gaps.isEmpty { finish(true); return }
+        let text = gaps.prefix(5).joined(separator:"\n") + (gaps.count > 5 ? "\nMore rooms have gaps." : "")
+        let warning = UIAlertController(title:"Views to check",message:text+"\n\nNo clear view detected. Go back, then continue to capture more angles, or save the available data.",preferredStyle:.alert)
+        warning.addAction(UIAlertAction(title:"Go back to survey",style:.cancel) { [weak self] _ in self?.finish(false) })
+        warning.addAction(UIAlertAction(title:"Save anyway",style:.default) { [weak self] _ in self?.finish(true) })
+        present(warning,animated:true)
+    }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        max(1,survey.info.rooms?.count ?? 0)
+    }
+    override func tableView(_ tableView: UITableView,titleForHeaderInSection section: Int) -> String? {
+        let a = survey.info
+        let rooms = (a.rooms?.count ?? 0)
+        return "\(Int(a.seconds)) s   ·   \(a.records) depth frames   ·   \(rooms > 0 ? "\(rooms) rooms" : "\(a.parts ?? 1) parts")"
+    }
+    override func tableView(_ tableView: UITableView,titleForFooterInSection section: Int) -> String? {
+        let a = survey.info
+        let tip = survey.live && !survey.names.isEmpty ? "Tap a room to rename it. Go back keeps your names and pauses the survey.\n\n" : ""
+        return tip + "These are colour previews from saved depth frames. A count shows candidate views, not complete coverage. Orbit uses the full video to produce orthophotos. Blank areas may need another pass.\n\n\(a.videoFrames ?? 0) video frames   ·   \(a.meshFaces ?? 0) mesh triangles\n\(survey.live ? "" : survey.file.lastPathComponent)"
+    }
+    override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+        if let c = cards[path.row] { return c }
+        let cell = UITableViewCell(style:.default,reuseIdentifier:nil)
+        let r = survey.info.rooms?.isEmpty == false ? survey.info.rooms?[path.row] : nil
+        let title = UILabel()
+        title.font = .systemFont(ofSize:18,weight:.semibold); title.text = r?.name ?? "Survey preview"
+        if survey.live && r != nil { title.text! += "   ✎"; title.textColor = .systemTeal }
+        let strip = UIStackView(); strip.distribution = .fillEqually; strip.spacing = 7
+        let v = UIStackView(arrangedSubviews:[title,strip]); v.axis = .vertical; v.spacing = 8
+        v.translatesAutoresizingMaskIntoConstraints = false
+        let host = cell.contentView
+        host.addSubview(v)
+        NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo:host.topAnchor,constant:12),v.leadingAnchor.constraint(equalTo:host.leadingAnchor,constant:14),v.trailingAnchor.constraint(equalTo:host.trailingAnchor,constant:-14),v.bottomAnchor.constraint(equalTo:host.bottomAnchor,constant:-12),title.heightAnchor.constraint(equalToConstant:25)])
+        let fields: [(String,Int?)]
+        if let r = r {
+            func middle(_ a:[Int]) -> Int? { a.isEmpty ? nil : a.sorted()[a.count/2] }
+            fields = [("Wall \(r.wallCount)",middle(r.wall)),("Floor \(r.floorCount)",middle(r.floor)),("Ceiling \(r.ceilingCount)",middle(r.ceiling))]
+        } else {
+            let last = survey.info.records-1
+            fields = [("Start",0),("Middle",last/2),("End",last)]
+        }
+        for (name,id) in fields {
+            let image = UIImageView()
+            image.backgroundColor = .secondarySystemFill; image.contentMode = .scaleAspectFit
+            image.layer.cornerRadius = 7; image.clipsToBounds = true
+            image.setContentHuggingPriority(.defaultLow,for:.vertical)
+            image.setContentCompressionResistancePriority(.defaultLow,for:.vertical)
+            image.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            let label = UILabel()
+            label.text = name; label.textAlignment = .center; label.adjustsFontSizeToFitWidth = true
+            label.font = .systemFont(ofSize:13,weight:.medium)
+            label.textColor = id == nil ? .systemOrange : .secondaryLabel
+            let col = UIStackView(arrangedSubviews:[image,label]); col.axis = .vertical; col.spacing = 5
+            label.heightAnchor.constraint(equalToConstant:19).isActive = true
+            strip.addArrangedSubview(col)
+            if let id = id, let survey = survey {
+                DispatchQueue.global(qos:.userInitiated).async {
+                    let thumb = survey.frame(id)
+                    DispatchQueue.main.async { [weak image] in image?.image = thumb }
+                }
+            } else { image.image = UIImage(systemName:"camera.metering.unknown"); image.tintColor = .systemOrange }
+        }
+        cell.selectionStyle = survey.live && r != nil ? .default : .none
+        if cards.count >= 8 { cards.removeAll() }
+        cards[path.row] = cell
+        return cell
+    }
+    override func tableView(_ tableView: UITableView,didSelectRowAt path: IndexPath) {
+        tableView.deselectRow(at:path,animated:true)
+        guard survey.live, survey.names.indices.contains(path.row) else { return }
+        roomPrompt(self,initial:survey.names[path.row],fresh:false) { [weak self] name in
+            guard let self = self else { return }
+            self.survey.info.rooms?[path.row].name = name
+            self.cards.removeValue(forKey:path.row)
+            self.tableView.reloadRows(at:[path],with:.fade)
+        }
+    }
+}
+
+// Only expose finished, regular Orbit archives in this app's Documents.
+// No recursion, no following links and no automatic removal of recordings.
+private struct ScanItem {
+    let url: URL, size: Int, date: Date
+    static func list() throws -> [ScanItem] {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]
+        let all = try fm.contentsOfDirectory(at:documents,includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])
+        return all.compactMap { url -> ScanItem? in
+            guard url.lastPathComponent.lowercased().hasSuffix(".orbit.zip"),
+                  let values = try? url.resourceValues(forKeys:keys), values.isRegularFile == true, values.isSymbolicLink == false,
+                  let date = values.contentModificationDate, let size = values.fileSize else { return nil }
+            return ScanItem(url:url,size:size,date:date)
+        }.sorted { $0.date > $1.date }
+    }
+    var bytes: String { ByteCountFormatter.string(fromByteCount:Int64(size),countStyle:.file) }
+}
+private final class LibraryController: UITableViewController {
+    private var files = [ScanItem]()
+    var changed: ((URL?)->Void)?
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "My scans"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem:.done,target:self,action:#selector(done))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title:"Delete all",style:.plain,target:self,action:#selector(clear))
+        navigationItem.rightBarButtonItem?.tintColor = .systemRed
+    }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); reload() }
+    private func reload() {
+        do {
+            files = try ScanItem.list(); changed?(files.first?.url)
+            tableView.reloadData(); navigationItem.rightBarButtonItem?.isEnabled = !files.isEmpty
+        } catch { showError(error.localizedDescription) }
+    }
+    private func showError(_ text: String) {
+        let a = UIAlertController(title:"My scans",message:text,preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"OK",style:.default))
+        present(a,animated:true)
+    }
+    @objc private func done() { dismiss(animated:true) }
+    @objc private func clear() { confirm(files) }
+    private func confirm(_ items: [ScanItem]) {
+        guard !items.isEmpty else { return }
+        let name = items.count == 1 ? items[0].url.lastPathComponent : "all \(items.count) saved Orbit ZIPs"
+        let count = ByteCountFormatter.string(fromByteCount:items.reduce(0) { $0+Int64($1.size) },countStyle:.file)
+        let a = UIAlertController(title:"Delete \(name)?",message:"This permanently removes \(count) from Orbit Capture on this iPhone. Check your backup first. Other locations are unchanged.",preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+        a.addAction(UIAlertAction(title:items.count > 1 ? "Delete all \(items.count) scans" : "Delete scan",style:.destructive) { [weak self] _ in
+            guard let self = self else { return }
+            do {
+                let current = try ScanItem.list()
+                var failed = 0
+                for f in items {
+                    guard current.contains(where:{ $0.url == f.url && $0.date == f.date && $0.size == f.size }) else { failed += 1; continue }
+                    do { try fm.removeItem(at:f.url) } catch { failed += 1 }
+                }
+                self.reload()
+                if failed > 0 { self.showError("\(failed) changed or unavailable files could not be removed.") }
+            } catch { self.showError(error.localizedDescription) }
+        })
+        present(a,animated:true)
+    }
+    override func tableView(_ tableView: UITableView,numberOfRowsInSection section: Int) -> Int { files.count }
+    override func tableView(_ tableView: UITableView,titleForHeaderInSection section: Int) -> String? {
+        let used = ByteCountFormatter.string(fromByteCount:files.reduce(0) { $0+Int64($1.size) },countStyle:.file)
+        let free = ByteCountFormatter.string(fromByteCount:freeBytes(),countStyle:.file)
+        return "\(files.count) scans   ·   \(used) used   ·   \(free) available"
+    }
+    override func tableView(_ tableView: UITableView,titleForFooterInSection section: Int) -> String? {
+        files.isEmpty ? "No saved scans on this iPhone yet." : "Open a scan to preview or share. Swipe left to delete one. Only completed .orbit.zip files in Orbit Capture are listed."
+    }
+    override func tableView(_ tableView: UITableView,cellForRowAt path: IndexPath) -> UITableViewCell {
+        let item = files[path.row],cell = UITableViewCell(style:.subtitle,reuseIdentifier:nil)
+        cell.textLabel?.text = item.url.lastPathComponent
+        cell.textLabel?.font = .systemFont(ofSize:15,weight:.semibold)
+        cell.textLabel?.numberOfLines = 2
+        cell.detailTextLabel?.text = item.date.formatted(date:.abbreviated,time:.shortened)+"   ·   "+item.bytes
+        cell.detailTextLabel?.textColor = .secondaryLabel
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+    override func tableView(_ tableView: UITableView,commit editingStyle: UITableViewCell.EditingStyle,forRowAt path: IndexPath) {
+        if editingStyle == .delete { confirm([files[path.row]]) }
+    }
+    override func tableView(_ tableView: UITableView,didSelectRowAt path: IndexPath) {
+        tableView.deselectRow(at:path,animated:true)
+        do {
+            let vc = SurveyReviewController(style:.insetGrouped)
+            vc.survey = try ScanReview.open(files[path.row].url)
+            navigationController?.pushViewController(vc,animated:true)
+        } catch { showError(error.localizedDescription) }
+    }
+}
+
 final class Take {
+    fileprivate var tags = [RoomTag(name:"Room 1",start:0,end:0)]
+    fileprivate var usedTags: [RoomTag] { mode == "room" ? tags.filter { $0.end > $0.start } : [] }
     fileprivate var lastView: Overlap?
     var mesh = [ARMeshAnchor]()
     private(set) var paused = false
@@ -534,7 +877,7 @@ final class Take {
     var reserve: Int64 {
         let depthBytes = Int64(count)*Int64(88+w*h*6)
         let movieBytes = (try? dir.appendingPathComponent("video.mp4").resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0
-        return depthBytes + max(Int64(movieBytes),Int64(seconds*950000)) + Int64(seconds*32000) + 450_000_000
+        return depthBytes + max(Int64(movieBytes),Int64(seconds*1760000)) + Int64(seconds*32000) + 450_000_000
     }
     fileprivate let room = RoomMap()
     let start: Double, mode: String, dir: URL, output: URL
@@ -573,7 +916,7 @@ final class Take {
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: CVPixelBufferGetWidth(image),
             AVVideoHeightKey: CVPixelBufferGetHeight(image),
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_500_000, AVVideoMaxKeyFrameIntervalKey: 30]
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 13_000_000, AVVideoMaxKeyFrameIntervalKey: 15]
         ]
         video = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         video.expectsMediaDataInRealTime = true
@@ -607,9 +950,10 @@ final class Take {
             }
             imageIndex = frames; frames += 1; lastImage = time
         }
-        if good, time-lastDepth >= 0.19, let scene = frame.sceneDepth, let confidence = scene.confidenceMap {
+        if good, imageIndex >= 0, time-lastDepth >= 0.16, let scene = frame.sceneDepth, let confidence = scene.confidenceMap {
             try saveDepth(frame, time, scene.depthMap, confidence)
             let sample = room.returns(frame)
+            if mode == "room" { tags[tags.count-1].observe(frame,sample,count,room.floor) }
             if sample.count >= 120 { lastView = Overlap(frame,sample) }
             mesh = frame.anchors.compactMap { $0 as? ARMeshAnchor }
             depthIndex = count; count += 1; lastDepth = time
@@ -703,8 +1047,10 @@ final class Take {
                     guard movie.status == .completed else { throw movie.error ?? issue("Video not completed.") }
                     let triangles = try writeSurfaces(mesh,dir)
                     mesh.removeAll()
+                    let roomData = try JSONSerialization.jsonObject(with:JSONEncoder().encode(usedTags))
                     let info: [String: Any] = [
-                        "app":"1.3.0", "parts":parts, "meshFaces":triangles, "filtered":filtered, "surfaceOnly":true,
+                        "rooms":roomData,
+                        "app":"1.4.0", "parts":parts, "meshFaces":triangles, "filtered":filtered, "surfaceOnly":true,
                         "format":"OrbitCapture", "version":1, "mode":mode, "created":ISO8601DateFormatter().string(from: date),
                         "surfaceMap":room.planes.filter { $0.hits >= 3 }.sorted { $0.visits > $1.visits }.prefix(192).map { $0.json }, "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
                         "accelerometer":accel, "gyroscope":gyro, "timeBase":"active seconds from first ARFrame, pauses excluded",
@@ -836,6 +1182,9 @@ final class Recorder: NSObject, ARSessionDelegate {
                 let clock = String(format:"%02d:%02d",Int(elapsed)/60,Int(elapsed)%60)
                 let detail = take.mode == "room" ? "\(take.room.planes.filter { $0.wall && $0.hits >= 3 }.count) walls" : "\(take.accel+take.gyro) IMU"
                 let info = stable ? "\(clock)  ·  Part \(take.parts)  ·  \(take.count) frames  ·  \(detail)" : "Tracking limited  ·  Return to the last view"
+                if take.mode == "room", let r = take.tags.last {
+                    DispatchQueue.main.async { [weak self] in self?.tagUpdate?(r) }
+                }
                 report("record",info)
                 if freeBytes() < take.reserve {
                     hold("Low storage. Finish now or free space to continue.")
@@ -870,7 +1219,47 @@ final class Recorder: NSObject, ARSessionDelegate {
             self.report("waiting","Checking tracking. Keep the previous surface in view.")
         }
     }
-    func stop() { queue.async { [weak self] in self?.finish("") } }
+
+    fileprivate var tagUpdate: ((RoomTag)->Void)?
+    fileprivate func tag(_ name: String, fresh: Bool) {
+        queue.async { [weak self] in
+            guard let self = self, let take = self.current, take.mode == "room" else { return }
+            let i = take.tags.count-1
+            if fresh && take.tags[i].start < take.count {
+                if take.tags.count >= 96 {
+                    self.report(take.paused ? "hold" : "record","96 room labels. Finish this survey before adding another.")
+                    return
+                }
+                take.tags.append(RoomTag(name:name,start:take.count,end:take.count))
+            } else { take.tags[i].name = name }
+            let r = take.tags.last!
+            DispatchQueue.main.async { [weak self] in self?.tagUpdate?(r) }
+        }
+    }
+    fileprivate func review(_ deliver: @escaping (ScanReview?) -> Void) {
+        queue.async { [weak self] in
+            guard let self = self, let t = self.current, t.count > 0 else {
+                if self?.pending != nil { self?.hold("Wait for tracking") }
+                DispatchQueue.main.async { deliver(nil) }; return
+            }
+            self.hold("Review paused. Continue when ready.")
+            let data = ReviewInfo(width:t.w,height:t.h,records:t.count,seconds:t.seconds,mode:t.mode,rooms:t.usedTags,parts:t.parts,videoFrames:t.frames,meshFaces:t.mesh.reduce(0) { $0+$1.geometry.faces.count })
+            let preview = ScanReview(file:t.dir.appendingPathComponent("depth.bin"),base:0,info:data,live:true)
+            DispatchQueue.main.async { deliver(preview) }
+        }
+    }
+    func acceptReview(_ names:[String],save:Bool) {
+        queue.async { [weak self] in
+            guard let self = self, let t = self.current, t.paused else { return }
+            for i in names.indices where i < t.tags.count { t.tags[i].name = names[i] }
+            if save { self.finish("") }
+            else if let r = t.tags.last {
+                DispatchQueue.main.async { [weak self] in self?.tagUpdate?(r) }
+                self.report("hold","Paused. Return to the last view to continue.")
+            }
+        }
+    }
+
     private func finish(_ reason: String) {
         guard !saving else { return }
         pending = nil
@@ -908,6 +1297,58 @@ final class Recorder: NSObject, ARSessionDelegate {
 }
 
 final class CaptureController: UIViewController {
+
+    private var currentName = "Room 1"
+    private let manage = UIButton(type:.system)
+    private let coverage = UILabel()
+    private func displayRoom(_ r: RoomTag) {
+        currentName = r.name
+        manage.setTitle(String(r.name.prefix(18)) + "   ·   Rename / next room",for:.normal)
+        coverage.text = r.views
+        coverage.textColor = r.missing.isEmpty ? mint : .systemOrange
+        coverage.accessibilityLabel = r.views + (r.missing.isEmpty ? "" : " Check " + r.missing)
+    }
+    @objc private func manageScans() {
+        if state == "record" || state == "hold" {
+            let sheet = UIAlertController(title:currentName,message:"Start the next room as you pass through its doorway. Keep recording for overlap.",preferredStyle:.actionSheet)
+            for fresh in [false,true] {
+                sheet.addAction(UIAlertAction(title:fresh ? "Start next room" : "Rename current room",style:.default) { [weak self] _ in
+                    guard let self = self else { return }
+                    roomPrompt(self,initial:fresh ? "" : self.currentName,fresh:fresh) { [weak self] name in self?.recorder.tag(name,fresh:fresh) }
+                })
+            }
+            sheet.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+            sheet.popoverPresentationController?.sourceView = manage
+            sheet.popoverPresentationController?.sourceRect = manage.bounds
+            present(sheet,animated:true)
+        } else if state == "idle" || state == "done" {
+            let library = LibraryController(style:.insetGrouped)
+            library.changed = { [weak self] url in self?.last = url; self?.share.isHidden = url == nil }
+            present(UINavigationController(rootViewController:library),animated:true)
+        }
+    }
+    private var reviewing = false
+    private func reviewScan() {
+        guard !reviewing else { return }
+        reviewing = true
+        recorder.review { [weak self] scan in
+            guard let self = self else { return }
+            guard let scan = scan else {
+                self.reviewing = false
+                self.status.text = "No depth frames yet. Move slowly until the frame count increases."
+                return
+            }
+            let vc = SurveyReviewController(style:.insetGrouped)
+            vc.survey = scan
+            vc.close = { [weak self] names,save in
+                self?.reviewing = false
+                self?.recorder.acceptReview(names,save:save)
+            }
+            let nav = UINavigationController(rootViewController:vc)
+            nav.isModalInPresentation = true
+            self.present(nav,animated:true)
+        }
+    }
     private let meshGuide = MeshGuide()
     private var state = "idle"
     private var configuration: ARWorldTrackingConfiguration?
@@ -1026,7 +1467,7 @@ final class CaptureController: UIViewController {
         camera.session.delegateQueue = recorder.queue
         camera.session.delegate = recorder
         brandLabel.font = .systemFont(ofSize: 21, weight: .bold)
-        brandLabel.text = " Orbit 1.3 "
+        brandLabel.text = " Orbit 1.4 "
         brandLabel.textColor = mint
         brandLabel.backgroundColor = UIColor.black.withAlphaComponent(0.68)
         brandLabel.layer.cornerRadius = 13; brandLabel.clipsToBounds = true
@@ -1050,8 +1491,16 @@ final class CaptureController: UIViewController {
         capture.addTarget(self, action: #selector(toggle), for: .touchUpInside)
         share.addTarget(self, action: #selector(send), for: .touchUpInside)
         capture.isEnabled = false
-        for control in [modes, status, capture, share] { panel.addArrangedSubview(control) }
-        panel.axis = .vertical; panel.spacing = 8
+        manage.configuration = .tinted()
+        manage.tintColor = mint
+        manage.setTitle("My scans  ·  Storage",for:.normal)
+        manage.addTarget(self,action:#selector(manageScans),for:.touchUpInside)
+        coverage.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
+        coverage.adjustsFontSizeToFitWidth = true; coverage.textAlignment = .center
+        coverage.isHidden = true
+        recorder.tagUpdate = { [weak self] room in self?.displayRoom(room) }
+        for control in [modes, manage, status, coverage, capture, share] { panel.addArrangedSubview(control) }
+        panel.axis = .vertical; panel.spacing = 6
         panel.isLayoutMarginsRelativeArrangement = true
         panel.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
         panel.backgroundColor = UIColor(red: 0.04, green: 0.09, blue: 0.11, alpha: 0.94)
@@ -1078,21 +1527,28 @@ final class CaptureController: UIViewController {
         share.isHidden = last == nil
         recorder.update = { [weak self] state, text, file in
             guard let self = self else { return }
+            if state == "record" && (self.state == "idle" || self.state == "done") {
+                self.displayRoom(RoomTag(name:"Room 1",start:0,end:0))
+            }
             self.state = state
             self.recording = state == "record"
             let holding = state == "hold", checking = state == "waiting"
             let active = self.recording || checking || holding
+            self.modes.isHidden = active || state == "saving"
+            self.manage.isHidden = state == "saving" || checking || (active && self.modes.selectedSegmentIndex != 0)
+            self.coverage.isHidden = !active || self.modes.selectedSegmentIndex != 0
+            if !active { self.manage.setTitle("My scans  ·  Storage",for:.normal) }
             if let file = file { self.last = file }
             if !self.recording { self.overlay.clear() }
             self.meshGuide.visible = self.showing && self.recording
-            let hint = self.recording && self.showing && self.modes.selectedSegmentIndex == 0 ? "\nWalk through doorways with overlap" : ""
+            let hint = self.recording && self.showing && self.modes.selectedSegmentIndex == 0 ? "\nSweep down for floor, up for ceiling" : ""
             self.status.text = text + hint
             let title = self.recording ? "Pause survey" : holding ? "Continue survey" : checking ? "Cancel resume" : state == "saving" ? "Saving…" : "Start scan"
             self.capture.setTitle(title,for:.normal)
             self.capture.tintColor = self.recording ? .systemOrange : self.mint
             self.capture.isEnabled = state != "saving" && !self.paused
             self.modes.isEnabled = !active && state != "saving"
-            self.share.setTitle(active ? "Finish & save one ZIP" : "Share last scan",for:.normal)
+            self.share.setTitle(active ? "Review & save" : "Share last scan",for:.normal)
             self.share.isHidden = state == "saving" || (!active && self.last == nil)
             self.share.isEnabled = state != "saving"
             UIApplication.shared.isIdleTimerDisabled = !self.modes.isEnabled
@@ -1165,8 +1621,7 @@ final class CaptureController: UIViewController {
     }
     @objc private func send() {
         if recording || state == "hold" || state == "waiting" {
-            share.isEnabled = false; capture.isEnabled = false
-            recorder.stop()
+            reviewScan()
             return
         }
         guard let url = last else { return }

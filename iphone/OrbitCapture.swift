@@ -3,6 +3,7 @@ import ARKit
 import AVFoundation
 import CoreMotion
 import zlib
+import simd
 
 private let fm = FileManager.default
 private let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -77,7 +78,137 @@ enum ScanArchive {
     }
 }
 
+
+// The live guide only proposes regions. Orbit reprojects the recorded rays
+// from multiple camera positions before making any automatic cuts.
+struct PatchGuide {
+    let corners: [SIMD3<Float>]
+    let type: String
+    let depth: Float
+    var center: SIMD3<Float> { corners.reduce(SIMD3<Float>.zero,+) / Float(corners.count) }
+    var json: [String:Any] {
+        ["action":type, "depth":depth, "corners":corners.map { [$0.x, -$0.z, $0.y] }]
+    }
+}
+struct GuideView {
+    var patch: PatchGuide
+    var points: [CGPoint]
+}
+private func liveWalls(_ frame: ARFrame, _ size: CGSize, _ locked: [PatchGuide]) -> [GuideView] {
+    guard size.width > 0, let scene = frame.sceneDepth, let confidence = scene.confidenceMap else { return [] }
+    let map = scene.depthMap
+    CVPixelBufferLockBaseAddress(map,.readOnly)
+    CVPixelBufferLockBaseAddress(confidence,.readOnly)
+    defer {
+        CVPixelBufferUnlockBaseAddress(confidence,.readOnly)
+        CVPixelBufferUnlockBaseAddress(map,.readOnly)
+    }
+    guard let mem = CVPixelBufferGetBaseAddress(map), let cm = CVPixelBufferGetBaseAddress(confidence) else { return [] }
+    let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map)
+    let stride = CVPixelBufferGetBytesPerRow(map), confStride = CVPixelBufferGetBytesPerRow(confidence)
+    let cam = frame.camera, view = simd_inverse(cam.transform), K = cam.intrinsics
+    let sx = Float(w)/Float(cam.imageResolution.width), sy = Float(h)/Float(cam.imageResolution.height)
+    var result = [GuideView]()
+    func show(_ patch: PatchGuide) {
+        var pixels = [CGPoint]()
+        // Clip at the camera so a nearby plane stays visible as we pass it.
+        var a = patch.corners.last!
+        func distance(_ p: SIMD3<Float>) -> Float { -(view * SIMD4<Float>(p,1)).z - 0.12 }
+        func screen(_ p: SIMD3<Float>) -> CGPoint { cam.projectPoint(p,orientation:.portrait,viewportSize:size) }
+        for b in patch.corners {
+            let da = distance(a), db = distance(b)
+            if (da > 0) != (db > 0) { pixels.append(screen(a + (b-a) * (da/(da-db)))) }
+            if db > 0 { pixels.append(screen(b)) }
+            a = b
+        }
+        if pixels.count >= 3 { result.append(GuideView(patch:patch,points:pixels)) }
+    }
+    let planes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter { $0.alignment == .vertical }
+    for plane in planes.sorted(by: { simd_length((view * $0.transform).columns.3) < simd_length((view * $1.transform).columns.3) }).prefix(14) {
+        let boundary = plane.geometry.boundaryVertices
+        guard boundary.count > 2 else { continue }
+        func world(_ x: Float, _ z: Float) -> SIMD3<Float> {
+            let p = plane.transform * SIMD4<Float>(x,0,z,1)
+            return SIMD3<Float>(p.x,p.y,p.z)
+        }
+        show(PatchGuide(corners:boundary.map { world($0.x,$0.z) },type:"plane",depth:0))
+        let minX = boundary.map { $0.x }.min()!, maxX = boundary.map { $0.x }.max()!
+        let minZ = boundary.map { $0.z }.min()!, maxZ = boundary.map { $0.z }.max()!
+        let nx = min(60,Int((maxX-minX)/0.07)), nz = min(50,Int((maxZ-minZ)/0.07))
+        let camera = simd_inverse(plane.transform) * cam.transform.columns.3
+        guard nx > 4, nz > 4, abs(camera.y) > 0.35 else { continue }
+        let dx = (maxX-minX)/Float(nx), dz = (maxZ-minZ)/Float(nz)
+        var labels = [Int](repeating:0,count:nx*nz), delta = [Float](repeating:0,count:nx*nz)
+        for j in 0..<nz {
+            for i in 0..<nx {
+                let x = minX + (Float(i)+0.5)*dx, z = minZ + (Float(j)+0.5)*dz
+                let q = view * SIMD4<Float>(world(x,z),1)
+                let d = -q.z
+                guard d > 0.3, d < 5, abs(camera.y)/d > 0.42 else { continue }
+                let u = Int(sx*(K.columns.2.x + K.columns.0.x*q.x/d))
+                let v = Int(sy*(K.columns.2.y - K.columns.1.y*q.y/d))
+                guard u >= 0, v >= 0, u < w, v < h else { continue }
+                let t = mem.load(fromByteOffset:v*stride+u*4,as:Float.self)
+                guard t.isFinite, t > 0.2, t < 6 else { continue }
+                let r = (t/d-1)*abs(camera.y), k = j*nx+i
+                guard abs(r) > 0.095, r > -0.8 else { continue }
+                delta[k] = r
+                labels[k] = cm.load(fromByteOffset:v*confStride+u,as:UInt8.self) == 0 ? 3 : (r > 0.4 ? 1 : (r < 0 ? -1 : 2))
+            }
+        }
+        for k in labels.indices where labels[k] != 0 {
+            let type = labels[k]
+            var queue = [k], n = 0, left = k%nx, right = left, low = k/nx, high = low, sum: Float = 0
+            labels[k] = 0
+            while n < queue.count {
+                let l = queue[n], x = l%nx, y = l/nx
+                n += 1; sum += delta[l]
+                left = min(left,x); right = max(right,x); low = min(low,y); high = max(high,y)
+                for a in [l-1,l+1,l-nx,l+nx] where a >= 0 && a < labels.count && abs(a%nx-x) <= 1 && labels[a] == type {
+                    labels[a] = 0; queue.append(a)
+                }
+            }
+            guard n >= 9, right-left >= 2, high-low >= 2, n*2 >= (right-left+1)*(high-low+1),
+                  left > 0, right < nx-1, high-low < nz-1 else { continue }
+            let x0 = minX+Float(left)*dx, x1 = minX+Float(right+1)*dx
+            let z0 = minZ+Float(low)*dz, z1 = minZ+Float(high+1)*dz
+            let kind = type == 1 ? "possible" : (type == 3 ? "weak" : "edge")
+            let patch = PatchGuide(corners:[world(x0,z0),world(x1,z0),world(x1,z1),world(x0,z1)],type:kind,depth:sum/Float(n))
+            if !locked.contains(where:{ simd_distance($0.center,patch.center) < 0.26 }) { show(patch) }
+        }
+    }
+    for mark in locked where mark.type != "Ignore" { show(mark) }
+    return result.sorted { $0.patch.type == "plane" && $1.patch.type != "plane" }
+}
+
+final class WallOverlay: UIView {
+    var regions = [GuideView]() { didSet { setNeedsDisplay() } }
+    func polygon(_ r: GuideView) -> UIBezierPath {
+        let p = UIBezierPath(); p.move(to:r.points[0])
+        for pt in r.points.dropFirst() { p.addLine(to:pt) }
+        p.close()
+        return p
+    }
+    override func draw(_ rect: CGRect) {
+        for r in regions {
+            let plane = r.patch.type == "plane"
+            let color: UIColor
+            switch r.patch.type {
+            case "plane": color = .systemGreen
+            case "possible": color = .systemOrange
+            case "weak": color = .systemRed
+            case "edge": color = .systemYellow
+            default: color = .systemPurple
+            }
+            let p = polygon(r)
+            (plane ? UIColor.systemBlue : color).withAlphaComponent(plane ? 0.09 : 0.22).setFill()
+            p.fill(); color.setStroke(); p.lineWidth = plane ? 1.5 : 3; p.stroke()
+        }
+    }
+}
+
 final class Take {
+    var marks = [PatchGuide]()
     let start: Double, mode: String, dir: URL, output: URL
     let depth: FileHandle, imu: FileHandle, poses: FileHandle
     let movie: AVAssetWriter, video: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor
@@ -219,7 +350,7 @@ final class Take {
                     guard movie.status == .completed else { throw movie.error ?? issue("Video not completed.") }
                     let info: [String: Any] = [
                         "format":"OrbitCapture", "version":1, "mode":mode, "created":ISO8601DateFormatter().string(from: date),
-                        "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
+                        "surfaceHints":marks.map { $0.json }, "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
                         "accelerometer":accel, "gyroscope":gyro, "timeBase":"seconds since first ARFrame, system uptime",
                         "coordinates":"ARKit gravity Y-up, camera looks down -Z, metres, local",
                         "record":"LE float64 seconds, 16 float32 camera-to-world column major, 4 float32 depth fx fy cx cy. Pixels row-major uint16 mm, uint8 confidence, RGB8.",
@@ -242,6 +373,19 @@ final class Recorder: NSObject, ARSessionDelegate {
     private var current: Take?
     private var pending: String?
     private var saving = false
+    var size = CGSize.zero
+    var guide = true
+    var render: (([GuideView]) -> Void)?
+    var lastGuide = -1.0
+    func mark(_ patch: PatchGuide, as action: String) {
+        queue.async { [weak self] in
+            guard let self = self, let take = self.current else { return }
+            take.marks.removeAll { simd_distance($0.center,patch.center) < 0.26 }
+            guard action != "Unlock" else { return }
+            guard take.marks.count < 32 else { return self.report("record","32 marks saved. Edit more in Orbit.") }
+            take.marks.append(PatchGuide(corners:patch.corners,type:action,depth:patch.depth))
+        }
+    }
     private var previewText = ""
     var update: ((String, String, URL?) -> Void)?
     func report(_ state: String, _ text: String, _ url: URL? = nil) {
@@ -289,6 +433,11 @@ final class Recorder: NSObject, ARSessionDelegate {
                 return
             }
             try take.add(frame, good: good)
+            if guide && take.mode == "room" && frame.timestamp - lastGuide >= 0.14 {
+                lastGuide = frame.timestamp
+                let snapshot = good ? liveWalls(frame,size,take.marks) : []
+                DispatchQueue.main.async { [weak self] in self?.render?(snapshot) }
+            }
             let elapsed = frame.timestamp - take.start
             if elapsed - take.lastHUD >= 0.5 {
                 take.lastHUD = elapsed
@@ -328,6 +477,40 @@ final class Recorder: NSObject, ARSessionDelegate {
 }
 
 final class CaptureController: UIViewController {
+    private let overlay = WallOverlay(frame:.zero)
+    private let guideButton = UIButton(type:.system)
+    private var showing = true
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        overlay.frame = camera.bounds
+        let size = overlay.bounds.size
+        recorder.queue.async { [recorder] in recorder.size = size }
+    }
+    @objc private func toggleGuide() {
+        showing.toggle()
+        guideButton.setTitle(showing ? "Edges on" : "Edges off",for:.normal)
+        overlay.regions = []
+        let on = showing
+        recorder.queue.async { [recorder] in recorder.guide = on }
+    }
+    @objc private func chooseRegion(_ gesture: UITapGestureRecognizer) {
+        let point = gesture.location(in:overlay)
+        guard recording, showing, let hit = overlay.regions.reversed().first(where:{
+            $0.patch.type != "plane" && overlay.polygon($0).contains(point)
+        }) else { return }
+        let message = "Check the outline before locking. Review exact dimensions in Orbit after processing."
+        let menu = UIAlertController(title:"Wall detail",message:message,preferredStyle:.actionSheet)
+        for action in ["Opening","Recess","Projection","Object","Ignore","Unlock"] {
+            let title = ["Ignore","Unlock"].contains(action) ? action : "Create " + action
+            menu.addAction(UIAlertAction(title:title,style:.default) { [weak self] _ in
+                self?.recorder.mark(hit.patch,as:action)
+            })
+        }
+        menu.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+        menu.popoverPresentationController?.sourceView = overlay
+        menu.popoverPresentationController?.sourceRect = CGRect(origin:point,size:CGSize(width:1,height:1))
+        present(menu,animated:true)
+    }
     private let camera = ARSCNView(frame: .zero)
     private let recorder = Recorder()
     private let modes = UISegmentedControl(items: ["Room", "Outside"])
@@ -344,6 +527,19 @@ final class CaptureController: UIViewController {
         view.backgroundColor = .black
         camera.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(camera)
+        overlay.backgroundColor = .clear; overlay.isOpaque = false; overlay.contentMode = .redraw
+        overlay.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(chooseRegion(_:))))
+        view.addSubview(overlay)
+        recorder.render = { [weak self] snapshot in
+            guard let self = self, self.recording, self.showing else { return }
+            self.overlay.regions = snapshot
+        }
+        guideButton.configuration = .filled()
+        guideButton.tintColor = UIColor(white:0.1,alpha:0.8)
+        guideButton.setTitle("Edges on",for:.normal)
+        guideButton.addTarget(self,action:#selector(toggleGuide),for:.touchUpInside)
+        guideButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(guideButton)
         camera.session.delegateQueue = recorder.queue
         camera.session.delegate = recorder
         let title = UILabel()
@@ -382,6 +578,9 @@ final class CaptureController: UIViewController {
             camera.leadingAnchor.constraint(equalTo: view.leadingAnchor), camera.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             camera.topAnchor.constraint(equalTo: view.topAnchor), camera.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             title.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16), title.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
+            guideButton.trailingAnchor.constraint(equalTo:safe.trailingAnchor,constant:-16),
+            guideButton.centerYAnchor.constraint(equalTo:title.centerYAnchor),
+            guideButton.heightAnchor.constraint(equalToConstant:44),
             title.heightAnchor.constraint(equalToConstant: 44), panel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
             panel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14), panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             capture.heightAnchor.constraint(equalToConstant: 54), share.heightAnchor.constraint(equalToConstant: 42)
@@ -396,7 +595,10 @@ final class CaptureController: UIViewController {
             guard let self = self else { return }
             self.recording = state == "record"
             if let file = file { self.last = file }
-            self.status.text = text
+            if !self.recording { self.overlay.regions = [] }
+            self.guideButton.isHidden = self.recording && self.modes.selectedSegmentIndex != 0
+            let hint = self.recording && self.showing && !self.guideButton.isHidden ? "\nTap an outline to mark a wall detail" : ""
+            self.status.text = text + hint
             self.capture.setTitle(self.recording ? "Stop and save" : state == "saving" ? "Saving…" : "Start scan", for: .normal)
             self.capture.tintColor = self.recording ? .systemOrange : self.mint
             self.capture.isEnabled = state != "saving" && !self.paused
@@ -425,6 +627,7 @@ final class CaptureController: UIViewController {
         }
         let config = ARWorldTrackingConfiguration()
         config.frameSemantics = [.sceneDepth]
+        config.planeDetection = [.vertical, .horizontal]
         config.worldAlignment = .gravity
         if let format = ARWorldTrackingConfiguration.supportedVideoFormats.first(where: {
             $0.framesPerSecond == 30 && $0.imageResolution.width == 1920

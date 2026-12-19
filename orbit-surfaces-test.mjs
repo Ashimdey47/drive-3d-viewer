@@ -1,7 +1,7 @@
 // Run with Node 22+ from the repository root. All frames are synthetic.
 import assert from 'node:assert/strict'
-import {analyse,geometry,lintels} from './orbit-surfaces-316.js'
-import {faces} from './orbit-capture-316.js'
+import {analyse,geometry,lintels} from './orbit-surfaces-317.js'
+import {faces} from './orbit-capture-317.js'
 const wallPair=[[-2,0,-.5,0],[.5,0,2,0]]
 const header=Array.from({length:100},(_,i)=>[i/100-.5,0,2.2]).flat()
 assert.equal(lintels(wallPair,{recording:{},pos:header},0,3).length,1)

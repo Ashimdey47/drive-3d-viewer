@@ -176,11 +176,12 @@ private final class RoomMap {
     var tracked = [PatchGuide]()
     var lastDetails = [Double]()
     private var latest = [UUID:SurveyPlane]()
-    func edit(_ id: UUID, _ action: String) {
-        guard let i = planes.firstIndex(where:{ $0.id == id }) else { return }
+    func edit(_ id: UUID, _ action: String, at time: Double) -> Bool {
+        guard let i = planes.firstIndex(where:{ $0.id == id }) else { return false }
         switch action {
         case "Refit from this view":
-            if var q = latest[id] {
+            guard var q = latest[id], time-q.last < 1.2 else { return false }
+            do {
                 q.id = id; q.hits = 3; q.visits = planes[i].visits
                 planes[i] = q
             }
@@ -188,6 +189,7 @@ private final class RoomMap {
         case "Unlock plane": planes[i].fixed = false
         default: break
         }
+        return true
     }
     func accept(_ plane: SurveyPlane, _ time: Double) {
         var p = plane
@@ -477,7 +479,8 @@ final class WallOverlay: UIView {
             }
             if pixels.count >= 3 { regions.append(GuideView(patch:patch,points:pixels,id:id)) }
         }
-        for p in snapshot.planes where p.wall || p.kind == "Floor" || p.kind == "Ceiling" {
+        let structure = snapshot.planes.filter { $0.wall || $0.kind == "Floor" || $0.kind == "Ceiling" }
+        for p in structure.sorted(by:{ simd_distance($0.centre,marker) > simd_distance($1.centre,marker) }) {
             let kind = p.fixed ? "fixed" : p.wall ? "plane" : "horizontal"
             add(PatchGuide(corners:p.quad,type:kind,depth:0),id:p.id)
         }
@@ -727,7 +730,10 @@ final class Recorder: NSObject, ARSessionDelegate {
     var guide = true
     fileprivate var render: ((MapSnapshot) -> Void)?
     func adjust(_ id: UUID,_ action: String) {
-        queue.async { [weak self] in self?.current?.room.edit(id,action) }
+        queue.async { [weak self] in
+            guard let self = self, let take = self.current else { return }
+            if !take.room.edit(id,action,at:self.lastGuide) { self.report("record","Move closer to the surface and try again.") }
+        }
     }
     var lastGuide = -1.0
     func mark(_ patch: PatchGuide, as action: String) {
@@ -796,7 +802,9 @@ final class Recorder: NSObject, ARSessionDelegate {
             let elapsed = frame.timestamp - take.start
             if elapsed - take.lastHUD >= 0.5 {
                 take.lastHUD = elapsed
-                let info = good ? "\(Int(elapsed)) s  ·  \(take.count) depth frames  ·  \(take.accel + take.gyro) IMU samples" : "Tracking limited  ·  Return to the last view"
+                let surfaces = take.room.planes.filter { $0.hits >= 3 }
+                let detail = take.mode == "room" ? "\(surfaces.filter { $0.wall }.count) walls  ·  \(surfaces.filter { $0.wall && $0.visits > 1 }.count) revisited" : "\(take.accel + take.gyro) IMU samples"
+                let info = good ? "\(Int(elapsed)) s  ·  \(take.count) frames  ·  \(detail)" : "Tracking limited  ·  Return to the last view"
                 report("record", info)
                 if elapsed >= 120 || freeBytes() < 530_000_000 { finish("Clip limit reached") }
             }
@@ -969,7 +977,9 @@ final class CaptureController: UIViewController {
         brandLabel.layer.cornerRadius = 13; brandLabel.clipsToBounds = true
         brandLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(brandLabel)
-        status.numberOfLines = 0; status.textAlignment = .center
+        status.numberOfLines = 3; status.textAlignment = .center
+        status.heightAnchor.constraint(equalToConstant:56).isActive = true
+        status.adjustsFontSizeToFitWidth = true; status.minimumScaleFactor = 0.8
         status.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
         status.textColor = .white
         status.text = "Checking LiDAR…"

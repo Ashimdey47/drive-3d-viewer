@@ -55,8 +55,10 @@ export function planDrawing(h){
    if(f.kind==='Window'||f.y>.2){
     for(const v of [-.65,0,.65])d.line('WINDOWS',[at(w,f.x,a*v),at(w,f.x+f.w,a*v)])
    }else if(f.kind==='Door'){
-    d.line('DOORS',[at(w,f.x),at(w,f.x,f.w)])
-    d.line('DOORS',Array.from({length:23},(_,i)=>at(w,f.x+f.w*Math.cos(i*Math.PI/44),f.w*Math.sin(i*Math.PI/44))),false,.6)
+    const reverse=f.x<a+.03&&w.L-f.x-f.w>f.x
+    const hinge=reverse?f.x+f.w:f.x,direction=reverse?-1:1
+    d.line('DOORS',[at(w,hinge),at(w,hinge,f.w)])
+    d.line('DOORS',Array.from({length:23},(_,i)=>at(w,hinge+direction*f.w*Math.cos(i*Math.PI/44),f.w*Math.sin(i*Math.PI/44))),false,.6)
    }
   }
  }
@@ -289,7 +291,7 @@ export async function report(h,library,photos,progress){
  for(const [i,[color_,legend]] of [[ink,'Wall'],[warm,'Door swing'],[mint,'Window'],[colors.CUT,'Section line A / B']].entries()){
   line(893,653+i*23,921,653+i*23,color_,1.5,i===3);text(931,653+i*23,legend,10,mute)
  }
- text(47,766,'Room area and volume follow the surveyed wall centrelines. Wall tags show room.wall / length. Confirm dimensions and all inferred closures on site.',10,warm)
+ text(47,766,'Area and volume use wall centrelines. Tags show wall ID / length. Door swings are illustrative. Verify all dimensions and inferred closures on site.',10,warm)
  page('Building sections','A-A looks along local Y. B-B looks along local X. Cut positions are shown on the plan.')
  for(const a of [0,1]){
   const y=115+340*a
@@ -319,8 +321,8 @@ export async function report(h,library,photos,progress){
  paginate('Wall schedule','A shared wall is listed from each room. The physical model counts the shared part once.',
   [65,175,92,90,112,124,112,105,230],['Wall','Room','Length m','Height m','Thickness mm','Gross face m²','Openings','Fixed','Linked wall'],
   wallList.map(w=>[w.code,w.r.name,fmt(w.L),fmt(w.r.H),Math.round(effective(h,w)*1000),fmt(w.L*w.r.H),details(h,w).filter(isHole).length,w.cfg.lock?'Yes':'No',h.links.filter(x=>x.includes(w.id)).flatMap(x=>x.filter(id=>id!==w.id)).map(x=>get(h,x).code).join(', ')||'-']))
- const items=wallList.flatMap(w=>details(h,w).map((f,i)=>[w.code+' / '+(i+1),f.kind+(f.label?' - '+f.label:''),f.shape,fmt(f.x),fmt(f.y),fmt(f.w),fmt(f.h),f.depth?fmt(f.depth):'-',f.origin||'Manual']))
- if(items.length)paginate('Opening and detail schedule','Offsets are measured from the left edge of the elevation and the room floor.',
+ const items=wallList.flatMap(w=>details(h,w).map((f,i)=>[w.code+' / '+(i+1),f.kind+(f.label?' - '+f.label:''),f.shape,fmt(f.x),fmt(f.y),fmt(f.w),fmt(f.h),isHole(f)?fmt(effective(h,w)):f.kind!=='Drawing'&&f.depth?fmt(f.depth):'-',f.origin||'Manual']))
+ if(items.length)paginate('Opening and detail schedule','Offsets use the elevation left edge and floor. Opening depth follows wall thickness.',
   [91,244,104,100,103,104,105,102,102],['Wall / item','Type','Shape','Left m','Sill m','Width m','Height m','Depth m','Source'],items)
  if(top<630){
   box(43,top,1105,113,'#eef5f4')

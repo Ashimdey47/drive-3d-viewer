@@ -81,6 +81,280 @@ enum ScanArchive {
 
 // The live guide only proposes regions. Orbit reprojects the recorded rays
 // from multiple camera positions before making any automatic cuts.
+
+// Room map stays in AR world coordinates. Only the drawing is projected to
+// the current camera, so the analysis rate is independent of display rate.
+private typealias XY = SIMD2<Float>
+private typealias XYZ = SIMD3<Float>
+private func along(_ n: XY) -> XY { XY(-n.y,n.x) }
+private func ground(_ p: XYZ) -> XY { XY(p.x,p.z) }
+private func point(_ p: XY,_ y: Float) -> XYZ { XYZ(p.x,y,p.y) }
+private func xyz(_ v: SIMD4<Float>) -> XYZ { XYZ(v.x,v.y,v.z) }
+private func lerp(_ a: Float,_ b: Float,_ w: Float) -> Float { a+(b-a)*w }
+
+private struct SurveyPlane {
+    var id = UUID()
+    var anchor: UUID?
+    var kind: String
+    var normal: XY
+    var offset, lo, hi, bottom, top: Float
+    var hits = 1
+    var last = 0.0
+    var visits = 1
+    var fixed = false
+    var wall: Bool { kind == "Wall" }
+    var span: Float { hi-lo }
+    var axis: XY { along(normal) }
+    var centre: XY { normal * offset + axis * ((lo+hi)*0.5) }
+    var ends: [XY] { [normal*offset+axis*lo,normal*offset+axis*hi] }
+    var quad: [XYZ] {
+        let e = ends
+        if wall { return [point(e[0],bottom),point(e[1],bottom),point(e[1],top),point(e[0],top)] }
+        let dz = normal * bottom
+        return [point(e[0]-dz,top),point(e[1]-dz,top),point(e[1]+dz,top),point(e[0]+dz,top)]
+    }
+    var json: [String:Any] {
+        ["kind":kind,"hits":hits,"visits":visits,"fixed":fixed,
+         "corners":quad.map { [Double(($0.x*1000).rounded())/1000,Double((-$0.z*1000).rounded())/1000,Double(($0.y*1000).rounded())/1000] }]
+    }
+    func match(_ other: SurveyPlane) -> Float? {
+        guard wall == other.wall else { return nil }
+        let same = anchor != nil && anchor == other.anchor
+        if !wall {
+            if (kind == "Floor" || kind == "Ceiling" || other.kind == "Floor" || other.kind == "Ceiling") && kind != other.kind { return nil }
+            let d = simd_distance(centre,other.centre)
+            guard abs(top-other.top) < 0.095 && (same || d < max(0.21,min(0.65,(span+other.span)*0.28))) else { return nil }
+            return same ? -1 : d
+        }
+        let tolerance: Float = same ? 0.18 : 0.085
+        let cosine = abs(simd_dot(normal,other.normal))
+        let d = min(abs(simd_dot(other.centre,normal)-offset),abs(simd_dot(centre,other.normal)-other.offset))
+        let du = abs(simd_dot(other.centre-centre,axis))-(other.span+span)/2
+        guard cosine > (same ? 0.96 : 0.989), d < tolerance, du < 0.28,
+              min(top,other.top)-max(bottom,other.bottom) > 0.1 else { return nil }
+        return (same ? -1 : 0)+d+(1-cosine)+max(0,du)
+    }
+    mutating func fuse(_ q: SurveyPlane,_ time: Double) {
+        let back = time-last > 1.5
+        if back { visits += 1 }
+        hits += 1; last = time
+        guard !fixed else { return }
+        let gain: Float = back ? 0.27 : max(0.085,1/Float(hits))
+        if wall {
+            let old = ends
+            let target = simd_dot(normal,q.normal) >= 0 ? q.normal : -q.normal
+            let next = simd_normalize(normal*(1-gain)+target*gain)
+            let t = along(next)
+            let u = old.map { simd_dot($0,t) }, v = q.ends.map { simd_dot($0,t) }
+            let distance = simd_dot(q.centre,next)
+            offset = lerp(simd_dot(centre,next),distance,gain)
+            normal = next
+            lo = lerp(u[0],min(u[0],v.min()!),0.38)
+            hi = lerp(u[1],max(u[1],v.max()!),0.38)
+            bottom = lerp(bottom,min(bottom,q.bottom),0.32)
+            top = lerp(top,max(top,q.top),0.32)
+        } else {
+            let c = centre*(1-gain)+q.centre*gain
+            let reach = lerp(span,q.span,gain)*0.5
+            let midpoint = simd_dot(c,axis)
+            offset = simd_dot(c,normal); lo = midpoint-reach; hi = midpoint+reach
+            top = lerp(top,q.top,gain); bottom = lerp(bottom,q.bottom,gain)
+            if q.anchor != nil { kind = q.kind }
+        }
+        if let a = q.anchor { anchor = a }
+    }
+}
+
+private struct MapSnapshot {
+    var planes = [SurveyPlane]()
+    var details = [PatchGuide]()
+    var floor: Float?
+}
+private final class RoomMap {
+    var planes = [SurveyPlane]()
+    var floor: Float?
+    var tracked = [PatchGuide]()
+    var lastDetails = [Double]()
+    private var latest = [UUID:SurveyPlane]()
+    func edit(_ id: UUID, _ action: String) {
+        guard let i = planes.firstIndex(where:{ $0.id == id }) else { return }
+        switch action {
+        case "Refit from this view":
+            if var q = latest[id] {
+                q.id = id; q.hits = 3; q.visits = planes[i].visits
+                planes[i] = q
+            }
+        case "Lock plane": planes[i].fixed = true
+        case "Unlock plane": planes[i].fixed = false
+        default: break
+        }
+    }
+    func accept(_ plane: SurveyPlane, _ time: Double) {
+        var p = plane
+        p.last = time
+        var best: Int?, distance = Float.infinity
+        for i in planes.indices {
+            guard let score = planes[i].match(p), score < distance else { continue }
+            best = i; distance = score
+        }
+        if let i = best {
+            if planes[i].last == time { return }
+            latest[planes[i].id] = p
+            planes[i].fuse(p,time)
+        } else if planes.count < 96 {
+            latest[p.id] = p; planes.append(p)
+        }
+    }
+    func analyse(_ frame: ARFrame,_ details: [PatchGuide]) -> MapSnapshot {
+        let time = frame.timestamp, cam = frame.camera
+        let inverse = simd_inverse(cam.transform)
+        let eye = xyz(cam.transform.columns.3)
+        planes.removeAll { !$0.fixed && $0.hits < 3 && time-$0.last > 2.5 }
+        if latest.count > 128 { latest = latest.filter { item in planes.contains { $0.id == item.key } } }
+        let anchors = frame.anchors.compactMap { $0 as? ARPlaneAnchor }
+        for a in anchors where a.alignment == .horizontal && a.classification == .floor {
+            let h = a.transform.columns.3.y
+            floor = floor.map { abs($0-h)<0.15 ? lerp($0,h,0.17) : min($0,h) } ?? h
+        }
+        let samples = returns(frame)
+        let hFloor = floor ?? eye.y-1.45
+        for a in anchors.prefix(80) {
+            let t = a.transform
+            let points = a.geometry.boundaryVertices.map { xyz(t * SIMD4<Float>($0,1)) }
+            guard points.count >= 3 else { continue }
+            // An AR anchor can remain in the session while behind the user.
+            // Only fuse an observation that is actually in view.
+            func visible(_ p: XYZ) -> Bool {
+                let q = inverse * SIMD4<Float>(p,1)
+                return q.z < -0.24 && q.z > -5.2 && abs(q.x) < -q.z*0.8 && abs(q.y) < -q.z*0.63
+            }
+            let center = xyz(t * SIMD4<Float>(a.center,1))
+            if !visible(center) && !points.contains(where:visible) && !points.indices.contains(where:{visible((points[$0]+points[($0+1)%points.count])/2)}) { continue }
+            let vertical = a.alignment == .vertical
+            var normal = ground(xyz(vertical ? t.columns.1 : t.columns.2))
+            if simd_length(normal) < 0.5 { continue }
+            normal = simd_normalize(normal)
+            let alongs = points.map { simd_dot(ground($0),along(normal)) }
+            let across = points.map { simd_dot(ground($0),normal) }
+            let l = alongs.min()!, r = alongs.max()!, lo = across.min()!, hi = across.max()!
+            if r-l < 0.18 { continue }
+            if vertical {
+                let heights = points.map { $0.y }
+                let y0 = heights.min()!, y1 = heights.max()!
+                guard y1-y0 > 0.38, r-l > 0.35 else { continue }
+                var d = (lo+hi)/2
+                let axis = along(normal)
+                var support = [XY]()
+                for p in samples where p.y > y0 && p.y < y1 {
+                    let q = ground(p), u = simd_dot(q,axis)
+                    if u > l && u < r && abs(simd_dot(q,normal)-d) < 0.065 { support.append(q) }
+                }
+                guard support.count >= 10 else { continue }
+                let avg = support.reduce(XY.zero,+)/Float(support.count)
+                var uu: Float = 0, uv: Float = 0
+                for p in support {
+                    let u = simd_dot(p-avg,axis)
+                    uu += u*u; uv += u*simd_dot(p-avg,normal)
+                }
+                if uu > Float(support.count)*0.04 {
+                    let slope = min(0.055,max(-0.055,uv/uu))
+                    normal = simd_normalize(normal-axis*slope)
+                }
+                d = simd_dot(normal,avg)
+                let projections = points.map { simd_dot(ground($0),along(normal)) }
+                let wall = SurveyPlane(anchor:a.identifier,kind:"Wall",normal:normal,offset:d,lo:projections.min()!,hi:projections.max()!,bottom:y0,top:y1)
+                accept(wall,time)
+            } else {
+                let h = center.y-hFloor
+                let kind: String
+                switch a.classification {
+                case .floor: kind = "Floor"
+                case .ceiling: kind = "Ceiling"
+                case .table: kind = "Table / desk"
+                case .seat: kind = "Seat"
+                default:
+                    guard h > 0.27, h < 1.22, r-l < 3.4, hi-lo < 2.1 else { continue }
+                    kind = h < 0.57 ? "Seat?" : "Desk?"
+                }
+                guard hi-lo > 0.15 else { continue }
+                accept(SurveyPlane(anchor:a.identifier,kind:kind,normal:normal,offset:(lo+hi)/2,lo:l,hi:r,bottom:(hi-lo)/2,top:center.y),time)
+            }
+        }
+        smallSurfaces(samples,hFloor,time)
+        for p in details {
+            if let i = tracked.firstIndex(where:{ $0.type == p.type && simd_distance($0.center,p.center)<0.21 }) {
+                let old = tracked[i]
+                let corners = zip(old.corners,p.corners).map { $0.0*0.73+$0.1*0.27 }
+                tracked[i] = PatchGuide(corners:corners,type:p.type,depth:lerp(old.depth,p.depth,0.25))
+                lastDetails[i] = time
+            } else if tracked.count < 30 { tracked.append(p); lastDetails.append(time) }
+        }
+        for i in tracked.indices.reversed() where time-lastDetails[i] > 0.48 {
+            tracked.remove(at:i); lastDetails.remove(at:i)
+        }
+        return MapSnapshot(planes:planes.filter { $0.hits >= 3 },details:tracked,floor:floor)
+    }
+    // Decimated samples are for the guide only. Save the raw confidence,
+    // camera pose, RGB and depth at full sensor resolution for processing.
+    private func returns(_ frame: ARFrame) -> [XYZ] {
+        guard let depth = frame.sceneDepth, let conf = depth.confidenceMap else { return [] }
+        let map = depth.depthMap
+        guard CVPixelBufferLockBaseAddress(map,.readOnly) == kCVReturnSuccess else { return [] }
+        defer { CVPixelBufferUnlockBaseAddress(map,.readOnly) }
+        guard CVPixelBufferLockBaseAddress(conf,.readOnly) == kCVReturnSuccess else { return [] }
+        defer { CVPixelBufferUnlockBaseAddress(conf,.readOnly) }
+        guard let mem = CVPixelBufferGetBaseAddress(map), let cm = CVPixelBufferGetBaseAddress(conf) else { return [] }
+        let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map)
+        let ds = CVPixelBufferGetBytesPerRow(map), cs = CVPixelBufferGetBytesPerRow(conf)
+        let cam = frame.camera, k = cam.intrinsics
+        let sx = Float(cam.imageResolution.width)/Float(w), sy = Float(cam.imageResolution.height)/Float(h)
+        var out = [XYZ](); out.reserveCapacity(3200)
+        for v in stride(from:1,to:h,by:4) {
+            for u in stride(from:1,to:w,by:4) {
+                let d = mem.load(fromByteOffset:v*ds+4*u,as:Float.self)
+                if !d.isFinite || d < 0.22 || d > 5 || cm.load(fromByteOffset:v*cs+u,as:UInt8.self) < 1 { continue }
+                let x = ((Float(u)+0.5)*sx-k[2][0])*d/k[0][0]
+                let y = (k[2][1]-(Float(v)+0.5)*sy)*d/k[1][1]
+                out.append(xyz(cam.transform * SIMD4<Float>(x,y,-d,1)))
+            }
+        }
+        return out
+    }
+    private func smallSurfaces(_ points: [XYZ],_ floor: Float,_ time: Double) {
+        // Connected, flat patches in 7 cm bins. Labels without a system
+        // classification remain explicitly tentative.
+        var cells = [SIMD2<Int>:SIMD3<Float>]()
+        for p in points where p.y > floor+0.29 && p.y < floor+1.15 {
+            let key = SIMD2<Int>(Int(floorf(p.x/0.07)),Int(floorf(p.z/0.07)))
+            let a = cells[key] ?? SIMD3<Float>(p.y,p.y,0)
+            cells[key] = SIMD3<Float>(min(p.y,a.x),max(p.y,a.y),a.z+1)
+        }
+        var used = Set<SIMD2<Int>>()
+        let dirs = [SIMD2<Int>(1,0),SIMD2<Int>(0,1),SIMD2<Int>(-1,0),SIMD2<Int>(0,-1)]
+        for (key,seed) in cells where !used.contains(key) && seed.y-seed.x < 0.038 {
+            var q = [key], n = 0, l = key.x, r = key.x, t = key.y, b = key.y
+            var total: Float = 0
+            used.insert(key)
+            while n < q.count {
+                let k = q[n]; n += 1
+                l = min(l,k.x); r = max(r,k.x); t = min(t,k.y); b = max(b,k.y)
+                total += cells[k]!.x
+                for dir in dirs {
+                    let next = k &+ dir
+                    if let c = cells[next], !used.contains(next), c.y-c.x < 0.038, abs(seed.x-c.x) < 0.035 {
+                        used.insert(next); q.append(next)
+                    }
+                }
+            }
+            guard n >= 18, r-l >= 3, b-t >= 3, r-l < 42, b-t < 32, n*2 > (r-l+1)*(b-t+1) else { continue }
+            let h = total/Float(n)
+            let kind = h-floor < 0.57 ? "Seat?" : "Desk?"
+            let p = SurveyPlane(kind:kind,normal:XY(0,-1),offset:-Float(t+b+1)*0.035,lo:Float(l)*0.07,hi:Float(r+1)*0.07,bottom:Float(b-t+1)*0.035,top:h)
+            if !planes.contains(where:{ !$0.wall && $0.anchor != nil && abs($0.top-h)<0.09 && simd_distance($0.centre,p.centre) < max(0.32,$0.span*0.57) }) { accept(p,time) }
+        }
+    }
+}
+
 struct PatchGuide {
     let corners: [SIMD3<Float>]
     let type: String
@@ -93,8 +367,9 @@ struct PatchGuide {
 struct GuideView {
     var patch: PatchGuide
     var points: [CGPoint]
+    var id: UUID? = nil
 }
-private func liveWalls(_ frame: ARFrame, _ size: CGSize, _ locked: [PatchGuide]) -> [GuideView] {
+private func liveWalls(_ frame: ARFrame, _ size: CGSize, _ locked: [PatchGuide]) -> [PatchGuide] {
     guard size.width > 0, let scene = frame.sceneDepth, let confidence = scene.confidenceMap else { return [] }
     let map = scene.depthMap
     CVPixelBufferLockBaseAddress(map,.readOnly)
@@ -108,21 +383,7 @@ private func liveWalls(_ frame: ARFrame, _ size: CGSize, _ locked: [PatchGuide])
     let stride = CVPixelBufferGetBytesPerRow(map), confStride = CVPixelBufferGetBytesPerRow(confidence)
     let cam = frame.camera, view = simd_inverse(cam.transform), K = cam.intrinsics
     let sx = Float(w)/Float(cam.imageResolution.width), sy = Float(h)/Float(cam.imageResolution.height)
-    var result = [GuideView]()
-    func show(_ patch: PatchGuide) {
-        var pixels = [CGPoint]()
-        // Clip at the camera so a nearby plane stays visible as we pass it.
-        var a = patch.corners.last!
-        func distance(_ p: SIMD3<Float>) -> Float { -(view * SIMD4<Float>(p,1)).z - 0.12 }
-        func screen(_ p: SIMD3<Float>) -> CGPoint { cam.projectPoint(p,orientation:.portrait,viewportSize:size) }
-        for b in patch.corners {
-            let da = distance(a), db = distance(b)
-            if (da > 0) != (db > 0) { pixels.append(screen(a + (b-a) * (da/(da-db)))) }
-            if db > 0 { pixels.append(screen(b)) }
-            a = b
-        }
-        if pixels.count >= 3 { result.append(GuideView(patch:patch,points:pixels)) }
-    }
+    var result = [PatchGuide]()
     let planes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter { $0.alignment == .vertical }
     for plane in planes.sorted(by: { simd_length((view * $0.transform).columns.3) < simd_length((view * $1.transform).columns.3) }).prefix(14) {
         let boundary = plane.geometry.boundaryVertices
@@ -131,7 +392,7 @@ private func liveWalls(_ frame: ARFrame, _ size: CGSize, _ locked: [PatchGuide])
             let p = plane.transform * SIMD4<Float>(x,0,z,1)
             return SIMD3<Float>(p.x,p.y,p.z)
         }
-        show(PatchGuide(corners:boundary.map { world($0.x,$0.z) },type:"plane",depth:0))
+
         let minX = boundary.map { $0.x }.min()!, maxX = boundary.map { $0.x }.max()!
         let minZ = boundary.map { $0.z }.min()!, maxZ = boundary.map { $0.z }.max()!
         let nx = min(60,Int((maxX-minX)/0.07)), nz = min(50,Int((maxZ-minZ)/0.07))
@@ -174,41 +435,130 @@ private func liveWalls(_ frame: ARFrame, _ size: CGSize, _ locked: [PatchGuide])
             let z0 = minZ+Float(low)*dz, z1 = minZ+Float(high+1)*dz
             let kind = type == 1 ? "possible" : (type == 3 ? "weak" : "edge")
             let patch = PatchGuide(corners:[world(x0,z0),world(x1,z0),world(x1,z1),world(x0,z1)],type:kind,depth:sum/Float(n))
-            if !locked.contains(where:{ simd_distance($0.center,patch.center) < 0.26 }) { show(patch) }
+            if !locked.contains(where:{ simd_distance($0.center,patch.center) < 0.26 }) { result.append(patch) }
         }
     }
-    for mark in locked where mark.type != "Ignore" { show(mark) }
-    return result.sorted { $0.patch.type == "plane" && $1.patch.type != "plane" }
+    return result
 }
 
 final class WallOverlay: UIView {
-    var regions = [GuideView]() { didSet { setNeedsDisplay() } }
+    fileprivate var snapshot = MapSnapshot()
+    var regions = [GuideView]()
+    private var marker = XY.zero
+    private var direction = XY(0,-1)
+    private var labels = [(String,CGPoint)]()
+    private var trace = [[CGPoint]]()
     func polygon(_ r: GuideView) -> UIBezierPath {
         let p = UIBezierPath(); p.move(to:r.points[0])
         for pt in r.points.dropFirst() { p.addLine(to:pt) }
         p.close()
         return p
     }
+    func clear() {
+        snapshot = MapSnapshot(); regions = []; labels = []; trace = []; setNeedsDisplay()
+    }
+    func project(_ cam: ARCamera, stable: Bool) {
+        regions.removeAll(keepingCapacity:true); labels.removeAll(); trace.removeAll()
+        let size = bounds.size
+        guard size.width > 0 && stable else { setNeedsDisplay(); return }
+        let view = simd_inverse(cam.transform)
+        let eye = xyz(cam.transform.columns.3)
+        marker = ground(eye); direction = -ground(xyz(cam.transform.columns.2))
+        func depth(_ p: XYZ) -> Float { -(view * SIMD4<Float>(p,1)).z - 0.18 }
+        func pixel(_ p: XYZ) -> CGPoint { cam.projectPoint(p,orientation:.portrait,viewportSize:size) }
+        func add(_ patch: PatchGuide, id: UUID? = nil) {
+            guard var a = patch.corners.last else { return }
+            var pixels = [CGPoint]()
+            for b in patch.corners {
+                let da = depth(a), db = depth(b)
+                if (da > 0) != (db > 0) { pixels.append(pixel(a+(b-a)*(da/(da-db)))) }
+                if db > 0 { pixels.append(pixel(b)) }
+                a = b
+            }
+            if pixels.count >= 3 { regions.append(GuideView(patch:patch,points:pixels,id:id)) }
+        }
+        for p in snapshot.planes where p.wall || p.kind == "Floor" || p.kind == "Ceiling" {
+            let kind = p.fixed ? "fixed" : p.wall ? "plane" : "horizontal"
+            add(PatchGuide(corners:p.quad,type:kind,depth:0),id:p.id)
+        }
+        for p in snapshot.planes where !p.wall && p.kind != "Floor" && p.kind != "Ceiling" {
+            let top = p.quad, base = snapshot.floor ?? (p.top-(p.kind.hasPrefix("Seat") ? 0.45 : 0.75))
+            let low = top.map { point(ground($0),base) }
+            let ctr = point(p.centre,p.top)
+            if depth(ctr) < 0.35 || simd_distance(ctr,eye)>4.8 { continue }
+            if bounds.contains(pixel(ctr)) { labels.append((p.kind,pixel(ctr))) }
+            for i in top.indices {
+                let j = (i+1)%4
+                for (a,b) in [(top[i],top[j]),(low[i],low[j]),(top[i],low[i])] where depth(a)>0.1 && depth(b)>0.1 {
+                    trace.append([pixel(a),pixel(b)])
+                }
+            }
+        }
+        for p in snapshot.details { add(p) }
+        setNeedsDisplay()
+    }
+    private func badge(_ name: String,_ center: CGPoint,_ colour: UIColor) {
+        let style: [NSAttributedString.Key:Any] = [.font:UIFont.systemFont(ofSize:11,weight:.semibold),.foregroundColor:colour]
+        let width = (name as NSString).size(withAttributes:style).width
+        let box = CGRect(x:center.x-width/2-5,y:center.y-9,width:width+10,height:18)
+        UIColor.black.withAlphaComponent(0.75).setFill()
+        UIBezierPath(roundedRect:box,cornerRadius:5).fill()
+        (name as NSString).draw(at:CGPoint(x:box.minX+5,y:box.minY+2),withAttributes:style)
+    }
+    private func plan() {
+        let walls = snapshot.planes.filter { $0.wall }
+        guard !walls.isEmpty else { return }
+        let points = walls.flatMap { $0.ends }+[marker]
+        let xs = points.map { $0.x }, ys = points.map { $0.y }
+        let x = xs.min()!, y = ys.min()!, w = xs.max()!-x, h = ys.max()!-y
+        let box = CGRect(x:9,y:bounds.maxY-117,width:106,height:106)
+        let scale = CGFloat(89/max(2,max(w,h)))
+        func map(_ p: XY) -> CGPoint {
+            CGPoint(x:box.midX+CGFloat(p.x-x-w/2)*scale,y:box.midY+CGFloat(p.y-y-h/2)*scale)
+        }
+        UIColor.black.withAlphaComponent(0.7).setFill()
+        UIBezierPath(roundedRect:box,cornerRadius:12).fill()
+        for wall in walls {
+            let line = UIBezierPath()
+            line.move(to:map(wall.ends[0])); line.addLine(to:map(wall.ends[1])); line.lineWidth=2.1
+            (wall.fixed ? UIColor.systemPurple : wall.visits > 1 ? .systemCyan : .systemGreen).setStroke()
+            line.stroke()
+        }
+        let eye = map(marker)
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn:CGRect(x:eye.x-3,y:eye.y-3,width:6,height:6)).fill()
+        let line = UIBezierPath()
+        line.move(to:eye); line.addLine(to:CGPoint(x:eye.x+CGFloat(direction.x)*11,y:eye.y+CGFloat(direction.y)*11))
+        UIColor.white.setStroke(); line.lineWidth = 2; line.stroke()
+    }
     override func draw(_ rect: CGRect) {
         for r in regions {
-            let plane = r.patch.type == "plane"
+            let plane = r.id != nil
             let color: UIColor
             switch r.patch.type {
             case "plane": color = .systemGreen
+            case "horizontal": color = .systemCyan
             case "possible": color = .systemOrange
             case "weak": color = .systemRed
             case "edge": color = .systemYellow
             default: color = .systemPurple
             }
             let p = polygon(r)
-            (plane ? UIColor.systemBlue : color).withAlphaComponent(plane ? 0.09 : 0.22).setFill()
-            p.fill(); color.setStroke(); p.lineWidth = plane ? 1.5 : 3; p.stroke()
+            (plane ? UIColor.systemBlue : color).withAlphaComponent(plane ? 0.045 : 0.16).setFill()
+            p.fill(); color.setStroke(); p.lineWidth = plane ? 1.4 : 2.5; p.stroke()
         }
+        UIColor.systemTeal.setStroke()
+        let lines = UIBezierPath(); lines.lineWidth = 1.6
+        for seg in trace { lines.move(to:seg[0]); lines.addLine(to:seg[1]) }
+        lines.stroke()
+        for (label,p) in labels { badge(label,p,.systemTeal) }
+        plan()
     }
 }
 
 final class Take {
     var marks = [PatchGuide]()
+    fileprivate let room = RoomMap()
     let start: Double, mode: String, dir: URL, output: URL
     let depth: FileHandle, imu: FileHandle, poses: FileHandle
     let movie: AVAssetWriter, video: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor
@@ -350,13 +700,13 @@ final class Take {
                     guard movie.status == .completed else { throw movie.error ?? issue("Video not completed.") }
                     let info: [String: Any] = [
                         "format":"OrbitCapture", "version":1, "mode":mode, "created":ISO8601DateFormatter().string(from: date),
-                        "surfaceHints":marks.map { $0.json }, "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
+                        "surfaceMap":room.planes.filter { $0.hits >= 3 }.prefix(64).map { $0.json }, "surfaceHints":marks.map { $0.json }, "width":w, "height":h, "records":count, "videoFrames":frames, "seconds":lastImage,
                         "accelerometer":accel, "gyroscope":gyro, "timeBase":"seconds since first ARFrame, system uptime",
                         "coordinates":"ARKit gravity Y-up, camera looks down -Z, metres, local",
                         "record":"LE float64 seconds, 16 float32 camera-to-world column major, 4 float32 depth fx fy cx cy. Pixels row-major uint16 mm, uint8 confidence, RGB8.",
                         "imu":"device axes, acceleration in g, gyro radians/s", "poseIntrinsics":"native video pixels before display rotation"
                     ]
-                    try JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted,.sortedKeys]).write(to: dir.appendingPathComponent("manifest.json"))
+                    try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys]).write(to: dir.appendingPathComponent("manifest.json"))
                     try ScanArchive.pack(dir, output)
                     try? fm.removeItem(at: dir)
                     done(.success(output))
@@ -375,7 +725,10 @@ final class Recorder: NSObject, ARSessionDelegate {
     private var saving = false
     var size = CGSize.zero
     var guide = true
-    var render: (([GuideView]) -> Void)?
+    fileprivate var render: ((MapSnapshot) -> Void)?
+    func adjust(_ id: UUID,_ action: String) {
+        queue.async { [weak self] in self?.current?.room.edit(id,action) }
+    }
     var lastGuide = -1.0
     func mark(_ patch: PatchGuide, as action: String) {
         queue.async { [weak self] in
@@ -433,9 +786,11 @@ final class Recorder: NSObject, ARSessionDelegate {
                 return
             }
             try take.add(frame, good: good)
-            if guide && take.mode == "room" && frame.timestamp - lastGuide >= 0.14 {
+            if good && take.mode == "room" && frame.timestamp - lastGuide >= 0.16 {
                 lastGuide = frame.timestamp
-                let snapshot = good ? liveWalls(frame,size,take.marks) : []
+                let shapes = guide ? liveWalls(frame,size,take.marks) : []
+                var snapshot = take.room.analyse(frame,shapes)
+                snapshot.details.append(contentsOf:take.marks.filter { $0.type != "Ignore" })
                 DispatchQueue.main.async { [weak self] in self?.render?(snapshot) }
             }
             let elapsed = frame.timestamp - take.start
@@ -480,24 +835,81 @@ final class CaptureController: UIViewController {
     private let overlay = WallOverlay(frame:.zero)
     private let guideButton = UIButton(type:.system)
     private var showing = true
+    private let screen = UIView()
+    private let title = UILabel()
+    private let steadyButton = UIButton(type:.system)
+    private var steady = true
+    private let panel = UIStackView()
+    private var aspect: CGFloat = 0.75
+    private var previous: simd_float4x4?
+    private var lag = CGPoint.zero
+    private var link: CADisplayLink?
+    private var lastDraw: Double = -1
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        overlay.frame = camera.bounds
-        let size = overlay.bounds.size
+        let available = max(1,panel.frame.minY-title.frame.maxY-14)
+        let width = min(view.bounds.width,available*aspect)
+        let size = CGSize(width:width,height:width/aspect)
+        screen.bounds = CGRect(origin:.zero,size:size)
+        screen.center = CGPoint(x:view.bounds.midX,y:(panel.frame.minY+title.frame.maxY)/2)
+        camera.frame = screen.bounds
+        overlay.frame = screen.bounds
         recorder.queue.async { [recorder] in recorder.size = size }
+    }
+    @objc private func toggleSteady() {
+        steady.toggle()
+        steadyButton.setTitle(steady ? "Steady on" : "Steady off",for:.normal)
+        lag = .zero; previous = nil; screen.transform = .identity
+    }
+    @objc private func redraw() {
+        guard !paused, let frame = camera.session.currentFrame, frame.timestamp != lastDraw else { return }
+        let dt = frame.timestamp-lastDraw
+        lastDraw = frame.timestamp
+        let cam = frame.camera
+        let ratio = cam.imageResolution.height/cam.imageResolution.width
+        if abs(aspect-ratio)>0.001 { aspect = ratio; view.setNeedsLayout() }
+        let good: Bool
+        if case .normal = cam.trackingState { good = true } else { good = false }
+        if steady, good, let old = previous, dt>0, dt<0.15, camera.bounds.width > 0 {
+            // Filter only a small presentation shift. Never change the pose,
+            // recorded video, intrinsics or measured depth to damp hand motion.
+            let ray = old * SIMD4<Float>(0,0,-2,1)
+            let p = cam.projectPoint(xyz(ray),orientation:.portrait,viewportSize:camera.bounds.size)
+            let dx = camera.bounds.midX-p.x, dy = camera.bounds.midY-p.y
+            let limit = min(12,camera.bounds.width*0.029)
+            let fade = CGFloat(exp(-dt/0.074))
+            if dx.isFinite && dy.isFinite && hypot(dx,dy)<40 {
+                lag.x = max(-limit,min(limit,(lag.x+dx)*fade))
+                lag.y = max(-limit,min(limit,(lag.y+dy)*fade))
+            } else { lag = .zero }
+            screen.transform = CGAffineTransform(translationX:lag.x,y:lag.y)
+        } else { lag = .zero; screen.transform = .identity }
+        previous = good ? cam.transform : nil
+        if showing && recording && modes.selectedSegmentIndex == 0 { overlay.project(cam,stable:good) }
     }
     @objc private func toggleGuide() {
         showing.toggle()
         guideButton.setTitle(showing ? "Edges on" : "Edges off",for:.normal)
-        overlay.regions = []
+        overlay.clear()
         let on = showing
         recorder.queue.async { [recorder] in recorder.guide = on }
     }
     @objc private func chooseRegion(_ gesture: UITapGestureRecognizer) {
         let point = gesture.location(in:overlay)
         guard recording, showing, let hit = overlay.regions.reversed().first(where:{
-            $0.patch.type != "plane" && overlay.polygon($0).contains(point)
+            overlay.polygon($0).contains(point)
         }) else { return }
+        if let id = hit.id {
+            let menu = UIAlertController(title:"Surface adjustment",message:"Face the surface for a second before refitting. A lock keeps this plane fixed until you unlock it.",preferredStyle:.actionSheet)
+            let choices = hit.patch.type == "fixed" ? ["Unlock plane"] : ["Refit from this view","Lock plane"]
+            for action in choices {
+                menu.addAction(UIAlertAction(title:action,style:.default) { [weak self] _ in self?.recorder.adjust(id,action) })
+            }
+            menu.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+            menu.popoverPresentationController?.sourceView = overlay
+            menu.popoverPresentationController?.sourceRect = CGRect(origin:point,size:CGSize(width:1,height:1))
+            present(menu,animated:true); return
+        }
         let message = "Check the outline before locking. Review exact dimensions in Orbit after processing."
         let menu = UIAlertController(title:"Wall detail",message:message,preferredStyle:.actionSheet)
         for action in ["Opening","Recess","Projection","Object","Ignore","Unlock"] {
@@ -525,14 +937,22 @@ final class CaptureController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        camera.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(camera)
+        screen.clipsToBounds = true
+        view.addSubview(screen)
+        camera.preferredFramesPerSecond = 60
+        screen.addSubview(camera)
+        steadyButton.configuration = .filled()
+        steadyButton.tintColor = UIColor(white:0.15,alpha:0.9)
+        steadyButton.setTitle("Steady on",for:.normal)
+        steadyButton.addTarget(self,action:#selector(toggleSteady),for:.touchUpInside)
+        steadyButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(steadyButton)
         overlay.backgroundColor = .clear; overlay.isOpaque = false; overlay.contentMode = .redraw
         overlay.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(chooseRegion(_:))))
-        view.addSubview(overlay)
+        screen.addSubview(overlay)
         recorder.render = { [weak self] snapshot in
             guard let self = self, self.recording, self.showing else { return }
-            self.overlay.regions = snapshot
+            self.overlay.snapshot = snapshot
         }
         guideButton.configuration = .filled()
         guideButton.tintColor = UIColor(white:0.1,alpha:0.8)
@@ -542,9 +962,8 @@ final class CaptureController: UIViewController {
         view.addSubview(guideButton)
         camera.session.delegateQueue = recorder.queue
         camera.session.delegate = recorder
-        let title = UILabel()
         title.font = .systemFont(ofSize: 21, weight: .bold)
-        title.text = "   Orbit   /   Capture   "
+        title.text = "  Orbit   "
         title.textColor = mint
         title.backgroundColor = UIColor.black.withAlphaComponent(0.68)
         title.layer.cornerRadius = 13; title.clipsToBounds = true
@@ -566,17 +985,18 @@ final class CaptureController: UIViewController {
         capture.addTarget(self, action: #selector(toggle), for: .touchUpInside)
         share.addTarget(self, action: #selector(send), for: .touchUpInside)
         capture.isEnabled = false
-        let panel = UIStackView(arrangedSubviews: [modes, status, capture, share])
-        panel.axis = .vertical; panel.spacing = 14
+        for control in [modes, status, capture, share] { panel.addArrangedSubview(control) }
+        panel.axis = .vertical; panel.spacing = 8
         panel.isLayoutMarginsRelativeArrangement = true
-        panel.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 18, leading: 16, bottom: 14, trailing: 16)
+        panel.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
         panel.backgroundColor = UIColor(red: 0.04, green: 0.09, blue: 0.11, alpha: 0.94)
         panel.layer.cornerRadius = 22
         panel.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(panel)
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            camera.leadingAnchor.constraint(equalTo: view.leadingAnchor), camera.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            camera.topAnchor.constraint(equalTo: view.topAnchor), camera.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            steadyButton.trailingAnchor.constraint(equalTo:guideButton.leadingAnchor,constant:-8),
+            steadyButton.centerYAnchor.constraint(equalTo:title.centerYAnchor),
+            steadyButton.heightAnchor.constraint(equalToConstant:44),
             title.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16), title.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
             guideButton.trailingAnchor.constraint(equalTo:safe.trailingAnchor,constant:-16),
             guideButton.centerYAnchor.constraint(equalTo:title.centerYAnchor),
@@ -595,9 +1015,9 @@ final class CaptureController: UIViewController {
             guard let self = self else { return }
             self.recording = state == "record"
             if let file = file { self.last = file }
-            if !self.recording { self.overlay.regions = [] }
+            if !self.recording { self.overlay.clear() }
             self.guideButton.isHidden = self.recording && self.modes.selectedSegmentIndex != 0
-            let hint = self.recording && self.showing && !self.guideButton.isHidden ? "\nTap an outline to mark a wall detail" : ""
+            let hint = self.recording && self.showing && !self.guideButton.isHidden ? "\nTap a plane to refit or lock it" : ""
             self.status.text = text + hint
             self.capture.setTitle(self.recording ? "Stop and save" : state == "saving" ? "Saving…" : "Start scan", for: .normal)
             self.capture.tintColor = self.recording ? .systemOrange : self.mint
@@ -629,15 +1049,26 @@ final class CaptureController: UIViewController {
         config.frameSemantics = [.sceneDepth]
         config.planeDetection = [.vertical, .horizontal]
         config.worldAlignment = .gravity
-        if let format = ARWorldTrackingConfiguration.supportedVideoFormats.first(where: {
-            $0.framesPerSecond == 30 && $0.imageResolution.width == 1920
-        }) { config.videoFormat = format }
+        // Prefer the uncropped 4:3 camera stream that world tracking exposes.
+        let formats = ARWorldTrackingConfiguration.supportedVideoFormats.filter {
+            $0.imageResolution.width <= 1920 && $0.framesPerSecond >= 30
+        }
+        func rank(_ f: ARConfiguration.VideoFormat) -> CGFloat {
+            let s = f.imageResolution
+            return (s.height / s.width)*10000 + s.width + (f.framesPerSecond == 30 ? 10 : 0)
+        }
+        if let format = formats.max(by:{rank($0) < rank($1)}) { config.videoFormat = format }
+        aspect = config.videoFormat.imageResolution.height/config.videoFormat.imageResolution.width
+        view.setNeedsLayout()
+        previous = nil; lastDraw = -1
+        let clock = CADisplayLink(target:self,selector:#selector(redraw))
+        clock.add(to:.main,forMode:.common); link = clock
         paused = false
         camera.session.run(config, options: [.resetTracking, .removeExistingAnchors])
         capture.isEnabled = true
     }
     @objc private func pauseSession() {
-        paused = true; camera.session.pause()
+        paused = true; link?.invalidate(); link = nil; camera.session.pause()
         if !modes.isEnabled {
             background = UIApplication.shared.beginBackgroundTask { [weak self] in
                 if let self = self, self.background != .invalid {

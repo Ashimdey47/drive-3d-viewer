@@ -88,7 +88,7 @@ private typealias XY = SIMD2<Float>
 private typealias XYZ = SIMD3<Float>
 private func along(_ n: XY) -> XY { XY(-n.y,n.x) }
 private func ground(_ p: XYZ) -> XY { XY(p.x,p.z) }
-private func point(_ p: XY,_ y: Float) -> XYZ { XYZ(p.x,y,p.y) }
+private func surveyPoint(_ p: XY,_ y: Float) -> XYZ { XYZ(p.x,y,p.y) }
 private func xyz(_ v: SIMD4<Float>) -> XYZ { XYZ(v.x,v.y,v.z) }
 private func lerp(_ a: Float,_ b: Float,_ w: Float) -> Float { a+(b-a)*w }
 
@@ -109,9 +109,9 @@ private struct SurveyPlane {
     var ends: [XY] { [normal*offset+axis*lo,normal*offset+axis*hi] }
     var quad: [XYZ] {
         let e = ends
-        if wall { return [point(e[0],bottom),point(e[1],bottom),point(e[1],top),point(e[0],top)] }
+        if wall { return [surveyPoint(e[0],bottom),surveyPoint(e[1],bottom),surveyPoint(e[1],top),surveyPoint(e[0],top)] }
         let dz = normal * bottom
-        return [point(e[0]-dz,top),point(e[1]-dz,top),point(e[1]+dz,top),point(e[0]+dz,top)]
+        return [surveyPoint(e[0]-dz,top),surveyPoint(e[1]-dz,top),surveyPoint(e[1]+dz,top),surveyPoint(e[0]+dz,top)]
     }
     var json: [String:Any] {
         ["kind":kind,"hits":hits,"visits":visits,"fixed":fixed,
@@ -483,8 +483,8 @@ final class WallOverlay: UIView {
         }
         for p in snapshot.planes where !p.wall && p.kind != "Floor" && p.kind != "Ceiling" {
             let top = p.quad, base = snapshot.floor ?? (p.top-(p.kind.hasPrefix("Seat") ? 0.45 : 0.75))
-            let low = top.map { point(ground($0),base) }
-            let ctr = point(p.centre,p.top)
+            let low = top.map { surveyPoint(ground($0),base) }
+            let ctr = surveyPoint(p.centre,p.top)
             if depth(ctr) < 0.35 || simd_distance(ctr,eye)>4.8 { continue }
             if bounds.contains(pixel(ctr)) { labels.append((p.kind,pixel(ctr))) }
             for i in top.indices {
@@ -836,7 +836,7 @@ final class CaptureController: UIViewController {
     private let guideButton = UIButton(type:.system)
     private var showing = true
     private let screen = UIView()
-    private let title = UILabel()
+    private let brandLabel = UILabel()
     private let steadyButton = UIButton(type:.system)
     private var steady = true
     private let panel = UIStackView()
@@ -847,11 +847,11 @@ final class CaptureController: UIViewController {
     private var lastDraw: Double = -1
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let available = max(1,panel.frame.minY-title.frame.maxY-14)
+        let available = max(1,panel.frame.minY-brandLabel.frame.maxY-14)
         let width = min(view.bounds.width,available*aspect)
         let size = CGSize(width:width,height:width/aspect)
         screen.bounds = CGRect(origin:.zero,size:size)
-        screen.center = CGPoint(x:view.bounds.midX,y:(panel.frame.minY+title.frame.maxY)/2)
+        screen.center = CGPoint(x:view.bounds.midX,y:(panel.frame.minY+brandLabel.frame.maxY)/2)
         camera.frame = screen.bounds
         overlay.frame = screen.bounds
         recorder.queue.async { [recorder] in recorder.size = size }
@@ -962,13 +962,13 @@ final class CaptureController: UIViewController {
         view.addSubview(guideButton)
         camera.session.delegateQueue = recorder.queue
         camera.session.delegate = recorder
-        title.font = .systemFont(ofSize: 21, weight: .bold)
-        title.text = "  Orbit   "
-        title.textColor = mint
-        title.backgroundColor = UIColor.black.withAlphaComponent(0.68)
-        title.layer.cornerRadius = 13; title.clipsToBounds = true
-        title.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(title)
+        brandLabel.font = .systemFont(ofSize: 21, weight: .bold)
+        brandLabel.text = "  Orbit   "
+        brandLabel.textColor = mint
+        brandLabel.backgroundColor = UIColor.black.withAlphaComponent(0.68)
+        brandLabel.layer.cornerRadius = 13; brandLabel.clipsToBounds = true
+        brandLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(brandLabel)
         status.numberOfLines = 0; status.textAlignment = .center
         status.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
         status.textColor = .white
@@ -995,13 +995,13 @@ final class CaptureController: UIViewController {
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             steadyButton.trailingAnchor.constraint(equalTo:guideButton.leadingAnchor,constant:-8),
-            steadyButton.centerYAnchor.constraint(equalTo:title.centerYAnchor),
+            steadyButton.centerYAnchor.constraint(equalTo:brandLabel.centerYAnchor),
             steadyButton.heightAnchor.constraint(equalToConstant:44),
-            title.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16), title.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
+            brandLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16), brandLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
             guideButton.trailingAnchor.constraint(equalTo:safe.trailingAnchor,constant:-16),
-            guideButton.centerYAnchor.constraint(equalTo:title.centerYAnchor),
+            guideButton.centerYAnchor.constraint(equalTo:brandLabel.centerYAnchor),
             guideButton.heightAnchor.constraint(equalToConstant:44),
-            title.heightAnchor.constraint(equalToConstant: 44), panel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
+            brandLabel.heightAnchor.constraint(equalToConstant: 44), panel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
             panel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14), panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             capture.heightAnchor.constraint(equalToConstant: 54), share.heightAnchor.constraint(equalToConstant: 42)
         ])

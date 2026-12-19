@@ -243,7 +243,6 @@ private final class RoomMap {
     func analyse(_ frame: ARFrame) -> MapSnapshot {
         let time = frame.timestamp, cam = frame.camera
         let inverse = simd_inverse(cam.transform)
-        let eye = xyz(cam.transform.columns.3)
         planes.removeAll { $0.hits < 3 && time-$0.last > 2.5 }
         if latest.count > 424 { latest = latest.filter { item in planes.contains { $0.id == item.key } } }
         let anchors = frame.anchors.compactMap { $0 as? ARPlaneAnchor }
@@ -493,7 +492,7 @@ final class WallOverlay: UIView {
         for wall in walls {
             let line = UIBezierPath()
             line.move(to:map(wall.ends[0])); line.addLine(to:map(wall.ends[1])); line.lineWidth=2.1
-            (wall.visits > 1 ? .systemCyan : .systemGreen).setStroke()
+            (wall.visits > 1 ? UIColor.systemCyan : UIColor.systemGreen).setStroke()
             line.stroke()
         }
         let eye = map(marker)
@@ -742,7 +741,7 @@ final class Recorder: NSObject, ARSessionDelegate {
     fileprivate var render: ((MapSnapshot) -> Void)?
     func adjust(_ id: UUID,_ action: String) {
         queue.async { [weak self] in
-            guard let self = self, let take = self.current else { return }
+            guard let self = self, let take = self.current, !take.paused else { return }
             if !take.room.edit(id,action,at:self.lastGuide) { self.report("record","Move closer to the surface and try again.") }
         }
     }
@@ -857,7 +856,7 @@ final class Recorder: NSObject, ARSessionDelegate {
         if !take.paused { take.pause() }
         resumeRequested = false; matched = 0
         requireOverlap = requireOverlap || relocalize
-        report("hold","\(Int(take.seconds)) s saved in session  ·  \(reason)")
+        report("hold","\(Int(take.seconds)) s in session  ·  \(reason)")
     }
     func pause(_ background: Bool = false) {
         queue.async { [weak self] in

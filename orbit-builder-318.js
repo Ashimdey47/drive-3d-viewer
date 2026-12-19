@@ -395,7 +395,7 @@ export function roomBuilder({s,E,T,OrbitControls,library,download,asIfc,asSkp,dw
   on('Kind',()=>{if(draft){draft.kind=val('Kind');if(draft.kind==='Door'||draft.kind==='Passage')draft.y=0;render()}},'onchange')
   on('Confirm',()=>{
    if(!draft)return
-   const w=wall(),a={...draft,kind:val('Kind'),label:val('Label').trim(),x:number('Left',0,w.L),y:number('BaseZ',0,w.r.H),w:number('W',.001,w.L),h:number('Tall',.001,w.r.H),depth:number('D',.005,4),origin:draft.origin||'Manual'}
+   const w=wall(),a={...draft,kind:val('Kind'),label:val('Label').trim(),x:number('Left',0,w.L),y:number('BaseZ',0,w.r.H),w:number('W',.001,w.L),h:number('Tall',.001,w.r.H),depth:$('D')?number('D',.005,4):0,origin:draft.origin||'Manual'}
    if(a.shape==='Circle')a.h=a.w
    if(a.shape==='Line')a.kind='Drawing'
    if(a.kind==='Recess'&&a.depth>=effective(h,w))fail('A recess must be shallower than the wall.')
@@ -426,7 +426,7 @@ export function roomBuilder({s,E,T,OrbitControls,library,download,asIfc,asSkp,dw
   if(sketch)out+=row(sketch==='Polygon'?btn('Complete','Finish polygon'):'',btn('Abort','Cancel'))
   if(draft)out+=info(draft.proof||'Check the size in metres and confirm the drawing.')+row(input('Left','From left',num(draft.x)),input('BaseZ','Sill height',num(draft.y)))+
     row(input('W','Width',num(draft.w)),input('Tall','Height',num(draft.h)))+
-    row(input('D','Relief depth',num(draft.depth||.07)),input('Label','Label',draft.label||'','text'))+
+    row(['Recess','Projection'].includes(draft.kind)?input('D','Relief depth',num(draft.depth||.07)):'',input('Label','Label',draft.label||'','text'))+
     '<button id="rbConfirm" class="rbAdd">Save detail</button>'+row(selectedDetail>=0?btn('Delete','Delete'):'',btn('Abort','Cancel'))
   const others=details(h,w).filter(a=>a.owner!==w.id)
   if(others.length)out+=info('Shared details are edited from wall '+others.map(a=>get(h,a.owner).code).join(', ')+'.')

@@ -1,0 +1,19 @@
+{
+  "name": "Orbit Survey Viewer",
+  "short_name": "Orbit",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#081115",
+  "theme_color": "#101c21",
+  "description": "Work with local survey projects, terrain and point clouds offline.",
+  "icons": [
+    {
+      "src": "./iphone/AppIcon.png",
+      "sizes": "1254x1254",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

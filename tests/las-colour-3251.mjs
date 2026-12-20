@@ -8,12 +8,12 @@ const T={
  Box3:class{makeEmpty(){} expandByPoint(){} isEmpty(){return false} union(){}},
  Vector3:class{set(x,y,z){Object.assign(this,{x,y,z})}}
 }
-const {lasPoints,lasRGBDivisor,readLayerLas}=new Function('T',[
+const {lasPoints,lasRGBDivisor,readLayerLas,cloudHasColour}=new Function('T',[
  "const circleMask='discard;'",
  source('function roundMaterial(m)','const markerSize='),
  source('function roundPoints(options)','function elevationMaterial('),
  source('async function readLayerLas(','function visibleLasRanges('),
- 'return {lasPoints,lasRGBDivisor,readLayerLas}'
+ 'return {lasPoints,lasRGBDivisor,readLayerLas,cloudHasColour}'
 ].join('\n'))(T)
 for(const id of ['cloudSize','markerSize','scSize']){
  assert.match(html,new RegExp('id="'+id+'"[^>]*value="2"'))
@@ -49,3 +49,12 @@ const flat={vertexShader:'#include <color_vertex>',fragmentShader:'#include <cli
 plain.onBeforeCompile(flat)
 assert.doesNotMatch(flat.vertexShader,/lasRGB/)
 console.log('LAS 8/16-bit colour, dark samples, streamed layers, shader isolation and 2 px defaults passed')
+
+const sample={isPoints:true,geometry:{attributes:{},drawRange:{start:0,count:1}}}
+assert.equal(cloudHasColour(sample),false)
+sample.geometry.attributes.color={count:2,getX:()=>0,getY:i=>i*.8,getZ:()=>0}
+assert.equal(cloudHasColour(sample),false)
+sample.geometry.drawRange.count=2
+assert.equal(cloudHasColour(sample),true)
+assert.ok(html.includes("layer.value=objects.some(cloudHasColour)?'':'height'"))
+console.log('Default RGB and uncoloured elevation fallback passed')

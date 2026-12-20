@@ -1371,7 +1371,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <main id="studio" class="simple tracking" data-pane="sources" data-open="no"><dialog id="orbitHelp" aria-labelledby="helpTitle"><button id="doneHelp" type="button">Close</button><h2 id="helpTitle">Using Orbit</h2>
 <p><b>Open a project</b><br>Choose the folder that contains your survey. For Google Drive, paste the shared folder link and select Open.</p>
 <p><b>Explore</b><br>Choose a map or model. Drag to turn, pinch or scroll to zoom, and tap a feature for details. Tap the compass to stop rotation, centre the survey and face north. For maps without a known projection, the arrow follows the local +Y axis.</p>
-<p><b>LAS layers</b><br>Select a LAS file in Layers to start loading and return to the map. The map fills in as points arrive. Choose Load all points in the bottom bar to read the entire file. Pause holds the current view. Cancel returns to the last preview. If several layers are open, choose a file in the bar to control it. Fit cloud shows its full extent. When a file exceeds the display budget, zoom in and choose Load view detail. Drive reads count toward download limits.</p><p><b>Ground &amp; DTM</b><br>Open a point cloud in metres and choose Ground. Select the terrain and grid size, then classify. Use Coverage to review filled cells, mark suspect patches and rebuild. You can download the DTM and ground points. Results stay on this device until you change files.</p><p><b>Points and text</b><br>Use Point size at the top to adjust survey markers and point clouds. Both start at 2 px. LAS clouds show the original RGB colours when available. Tap Text on or Text off to hide or show drawing labels and named points. Text printed in an image or PDF stays visible.</p>
+<p><b>LAS layers</b><br>Select a LAS file in Layers to start loading and return to the map. The map fills in as points arrive. Choose Load all points in the bottom bar to read the entire file. Pause holds the current view. Cancel returns to the last preview. If several layers are open, choose a file in the bar to control it. Fit cloud shows its full extent. When a file exceeds the display budget, zoom in and choose Load view detail. Drive reads count toward download limits.</p><p><b>Ground &amp; DTM</b><br>Open a point cloud in metres and choose Ground. Select the terrain and grid size, then classify. Use Coverage to review filled cells, mark suspect patches and rebuild. You can download the DTM and ground points. Results stay on this device until you change files.</p><p><b>Points and text</b><br>Use Point size at the top to adjust survey markers and point clouds. Both start at 2 px. Clouds open in their original RGB colours when available. Select Elevation to colour points by height. Tap Text on or Text off to hide or show drawing labels and named points. Text printed in an image or PDF stays visible.</p>
 <p><b>Map view</b><br>Switch Ortho on for parallel projection. The compass restores the plan view. Hover to see XYZ below the map. A dash means no height is available. For CAD, Contours controls lines and Levels controls their elevation labels.</p>
 <p><b>File only</b><br>Hide the controls to see the file by itself. Tap once or press Esc to bring them back.</p>
 <p><b>Profile</b><br>Mark a start and end, then choose Finish line. Slide over the graph for heights on each loaded surface. Choose Use in Sections for section sheets.</p><p><b>Measure</b><br>Choose Distance and tap two points. For area, tap three or more corners. Clear removes the marks. Choose Inspect / Measure to stop.</p>
@@ -2761,6 +2761,17 @@ function lasRGBDivisor(data,offset,stride,rgb,count){
   if(peak>255)return 257
  }
  return peak?1:0
+}
+function cloudHasColour(o){
+ if(!o.isPoints)return false
+ const attr=o.geometry.attributes.color
+ if(!attr)return false
+ // LAS may declare RGB fields but leave them entirely blank.
+ const range=o.geometry.drawRange,end=Math.min(attr.count,range.start+range.count)
+ for(let i=range.start;i<end;i++){
+  if(attr.getX(i)>0||attr.getY(i)>0||attr.getZ(i)>0)return true
+ }
+ return false
 }
 function elevationMaterial(isPoint=false){
  const matrix=new T.Matrix4()
@@ -5314,7 +5325,10 @@ async function load(initial=false){
  await gate();dismissPreview();attachProject(inventory);$("jumpLayers").hidden=!project
  if(standalone&&project)$('layers').open=true
  if(project)northUp()
- if(objects.some(o=>o.isPoints)){layer.value='height';layer.onchange();applySurvey()}
+ if(objects.some(o=>o.isPoints)){
+  layer.value=objects.some(cloudHasColour)?'':'height'
+  layer.onchange();applySurvey()
+ }
  if(project&&model.userData.frame)$('layerInfo').textContent='Drawing coordinates · '+(project.code?'EPSG '+project.code:'no CRS tag')+(model.userData.prepared?.extents?' · Zoomed to survey. Expand drawing details for full extent.':'')
  if(lite&&!standalone)dockVisible(false)
  if(simpleMode()){if(initial&&p.has("sat"))reveal("sat");else dockVisible(false)}

@@ -863,9 +863,11 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 #studio #stage #earthOpen{color:#8ee7bd}
 #studio #dock #earthPanel{font:13px/1.45 system-ui;color:#d8e8e9}
 #earthPanel [hidden],#studio #dock #earthPanel label[hidden]{display:none!important}
-#earthReview{background:#10272b;border:1px solid #376166;border-radius:10px;padding:10px 12px;margin:9px 0 10px}
+#earthReview{height:auto;min-height:0;background:#10272b;border:1px solid #376166;border-radius:10px;padding:10px 12px;margin:9px 0 10px}
 #earthReview .egRow{align-items:center;justify-content:space-between;margin:5px 0}
 #earthReview .egRow:first-child{margin-top:0}
+#studio #earthReview strong{font:650 14px/1.35 system-ui;letter-spacing:0}
+#studio #earthReview #checkFinding{display:block;font-size:15px}
 #earthReview p{margin:6px 0;color:#e3f2f6;font-size:12px}
 #checkBadge{color:#a7eddd;font-size:11px;font-weight:600}
 #checkFinding{color:#fff1bf}
@@ -1473,7 +1475,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
 <div role="status" id="earthStatus"></div>
 <div id="earthOutput" hidden>
 <div id="earthStats"></div>
-<section id="earthReview" hidden aria-label="Automatic terrain check">
+<div role="region" id="earthReview" hidden aria-label="Automatic terrain check">
  <div class="egRow"><strong>Terrain check</strong><span id="checkBadge"></span></div>
  <p id="checkSummary" role="status"></p>
  <div class="egRow"><button type="button" id="checkMap" data-show="review">Show differences</button><button id="checkFind" type="button">Find first area</button></div>
@@ -1497,7 +1499,7 @@ section{height:clamp(480px,70vh,1050px)}#tools,#panel,#measure,#marks{position:a
   </details>
   <button type="button" id="checkFix">Open correction tools</button>
  </div>
-</section>
+</div>
 <div id="earthViews"><button data-show="ground">Ground only</button><button data-show="both">Classified</button><button data-show="terrain">Smooth DTM</button><button data-show="support">Coverage</button></div>
 <div id="earthKey"></div>
 <small id="earthCounts"></small>
@@ -12291,7 +12293,7 @@ const earth=(()=>{
   const {counts:c,areas}=r,checked=c[2]+c[4]+c[5]
   $('checkBadge').textContent='± '+r.tolerance.toFixed(2)+' m'
   $('checkSummary').textContent=checked?
-   (areas.length?size(areas.length)+' areas to review. ':c[4]+c[5]?'Scattered differences. ':'No differences above tolerance in checked cells. ')+
+   (areas.length?size(areas.length)+(areas.length===1?' area to review. ':' areas to review. '):c[4]+c[5]?'Scattered differences. ':'No differences above tolerance in checked cells. ')+
    size(c[2])+' of '+size(checked)+' comparable cells match. '+size(c[1])+' unsure.':
    'Too few consistent low points for a reliable comparison. Try a larger grid or load the full cloud.'
   $('checkBreakdown').textContent=size(c[4])+' low · '+size(c[5])+' high · '+size(c[2])+' close · '+size(c[1])+' unsure · '+size(c[3])+' manual cells'
@@ -12790,7 +12792,15 @@ const earth=(()=>{
  $('earthUndo').onclick=()=>{edits.pop();pending()}
  $('earthErase').onclick=()=>{edits=[];pending()}
  $('earthSettings').oninput=e=>{if(active&&e.target!==$('earthSource'))say('Settings changed. Rebuild to apply them.',true)}
- return {sync,reset,paint,pick,insertComparison,leave:stopMark,open(){sync();config();if(active)pending()}}
+ return {sync,reset,paint,pick,insertComparison,leave:stopMark,open(){
+  sync();config()
+  if(active)pending()
+  requestAnimationFrame(()=>{
+   if(active?.review&&!job&&!$('dock').hidden&&$('studio').dataset.pane==='earthPanel'){
+    $('earthReview').scrollIntoView({block:'start'})
+   }
+  })
+ }}
 })()
 
 import {createProfile} from './orbit-profile-324.js'

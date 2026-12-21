@@ -1,6 +1,6 @@
 // Cache public viewer code only. Never store a project, Drive request,
 // user link, map tile, blob or API response in the offline cache.
-const VERSION='3.29.0'
+const VERSION='3.30.0'
 const ROOT=self.registration.scope
 const CACHE='orbit-viewer-'+new URL(ROOT).pathname+'-'+VERSION
 const HOME=new URL('index.html',ROOT).href
@@ -9,7 +9,7 @@ const CORE=[HOME,...[
  "orbit.webmanifest",
  "iphone/AppIcon.png",
  "orbit-autodraw-328.js?rev=2",
- "orbit-profile-329.js",
+ "orbit-profile-330.js",
  "orbit-review-329.js",
  "orbit-geotiff-2.1.3.js",
  "orbit-ground-329.js",
@@ -282,7 +282,7 @@ async function carrySavedTools(){
  // Both versions use the same pinned filenames. Copy only viewer assets
  // from a completed or interrupted setup. Always fetch the new HTML.
  const prefix='orbit-viewer-'+new URL(ROOT).pathname+'-'
- const previous=prefix+'3.28.1'
+ const previous=prefix+'3.29.0'
  if(!caches.has||!await caches.has(previous))return
  const from=await caches.open(previous),to=await caches.open(CACHE)
  const here=await ready(to),old=await ready(from)

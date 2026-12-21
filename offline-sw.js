@@ -248,7 +248,7 @@ async function save(cache,url){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),50000)
   try{
    const page=url===HOME
-   const res=await fetch(page?HOME+'?orbit-build='+VERSION:url,{credentials:'omit',mode:'cors',cache:page?'reload':'default',signal:ctrl.signal})
+   const res=await fetch(page?HOME+'?orbit-build='+VERSION+'-2':url,{credentials:'omit',mode:'cors',cache:page?'reload':'default',signal:ctrl.signal})
    const type=res.headers.get('content-type')||''
    if(!res.ok||res.status!==200||res.redirected||!page&&type.includes('text/html'))throw Error('Viewer file unavailable')
    if(page&&!(await res.clone().text()).includes('<title>Orbit · Survey Viewer '+VERSION+'</title>'))throw Error('Site update pending')
@@ -262,6 +262,7 @@ async function save(cache,url){
 }
 async function prepare(list,report){
  const cache=await caches.open(CACHE),keys=await ready(cache)
+ if(list===CORE)keys.delete(HOME)
  const queue=list.filter(url=>!keys.has(url))
  let done=list.length-queue.length,error
  report(done,list.length)

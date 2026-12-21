@@ -1,6 +1,6 @@
 // Cache public viewer code only. Never store a project, Drive request,
 // user link, map tile, blob or API response in the offline cache.
-const VERSION='3.31.0'
+const VERSION='3.32.0'
 const ROOT=self.registration.scope
 const CACHE='orbit-viewer-'+new URL(ROOT).pathname+'-'+VERSION
 const HOME=new URL('index.html',ROOT).href
@@ -12,7 +12,7 @@ const CORE=[HOME,...[
  "orbit-profile-330.js",
  "orbit-review-329.js",
  "orbit-geotiff-2.1.3.js",
- "orbit-ground-329.js",
+ "orbit-ground-332.js",
  "orbit-laz-323.wasm",
  "npm/three@0.170.0/build/three.module.js",
  "npm/proj4@2.12.1/dist/proj4.js",
@@ -249,7 +249,7 @@ async function save(cache,url){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),50000)
   try{
    const page=url===HOME
-   const res=await fetch(page?HOME+'?orbit-build='+VERSION+'-2':url,{credentials:'omit',mode:'cors',cache:page?'reload':'default',signal:ctrl.signal})
+   const res=await fetch(page?HOME+'?orbit-build='+VERSION+'-1':url,{credentials:'omit',mode:'cors',cache:page?'reload':'default',signal:ctrl.signal})
    const type=res.headers.get('content-type')||''
    if(!res.ok||res.status!==200||res.redirected||!page&&type.includes('text/html'))throw Error('Viewer file unavailable')
    if(page&&!(await res.clone().text()).includes('<title>Orbit · Survey Viewer '+VERSION+'</title>'))throw Error('Site update pending')
@@ -279,11 +279,13 @@ async function prepare(list,report){
  if(!complete(await ready(cache),list))throw Error('Storage incomplete')
 }
 async function carrySavedTools(){
- // Both versions use the same pinned filenames. Copy only viewer assets
+ // Copy unchanged viewer assets by exact URL
  // from a completed or interrupted setup. Always fetch the new HTML.
  const prefix='orbit-viewer-'+new URL(ROOT).pathname+'-'
- const previous=prefix+(caches.has&&await caches.has(prefix+'3.30.1')?'3.30.1':'3.30.0')
- if(!caches.has||!await caches.has(previous))return
+ if(!caches.has)return
+ let previous
+ for(const old of ['3.31.0','3.30.1','3.30.0'])if(await caches.has(prefix+old)){previous=prefix+old;break}
+ if(!previous)return
  const from=await caches.open(previous),to=await caches.open(CACHE)
  const here=await ready(to),old=await ready(from)
  for(const url of files){

@@ -97,7 +97,8 @@ export function smartEngine(){
    let r=0,g=0,b=0,N=0,s2=0
    for(let v=Math.max(0,y-1);v<=Math.min(h-1,y+1);v++)for(let u=Math.max(0,x-1);u<=Math.min(w-1,x+1);u++){
     const k=4*(v*w+u)
-    if(p[k+3]&&Math.abs(p[k]-p[4*i])+Math.abs(p[k+1]-p[4*i+1])+Math.abs(p[k+2]-p[4*i+2])<300){N++;r+=p[k];g+=p[k+1];b+=p[k+2];s2+=((p[k]+p[k+1]+p[k+2])/3)**2}
+    // Do not mix a different material into a boundary pixel before growing the region.
+    if(p[k+3]&&Math.max(Math.abs(p[k]-p[4*i]),Math.abs(p[k+1]-p[4*i+1]),Math.abs(p[k+2]-p[4*i+2]))<=64){N++;r+=p[k];g+=p[k+1];b+=p[k+2];s2+=((p[k]+p[k+1]+p[k+2])/3)**2}
    }
    const k=4*i;channels.set(colour(r/N,g/N,b/N,space),k)
    channels[k+3]=Math.sqrt(Math.max(0,s2/N-((r+g+b)/(3*N))**2));ready[i]=1

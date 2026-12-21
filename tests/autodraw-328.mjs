@@ -28,6 +28,20 @@ for(const space of ['RGB','HSV','Lab']){
  assert(Math.abs(r.parts[0].size-30)<2)
  assert(!r.edge)
 }
+// A two-colour roof and a courtyard must keep every edge cell, including at the re-entrant corner.
+{
+ const w=640,h=512,box=[500000,48.8,500064,100],pixels=new Uint8Array(w*h*4)
+ for(let i=0;i<w*h;i++){
+  const x=i%w,y=i/w|0
+  const roof=x>=100&&x<540&&y>=80&&y<420&&!(x>=405&&y<195)&&!(x>=219&&x<290&&y>=210&&y<284)
+  pixels.set(roof?[228,148,89,255]:[64,121,83,255],i*4)
+ }
+ const mask=S.segment({w,h,pixels,seed:[312,320],tol:50})
+ assert.equal(mask.reduce((a,b)=>a+b,0),128821)
+ const {parts}=S.vector({w,h,box,mask,epsilon:.12},E)
+ assert.equal(parts[0].holes.length,1)
+ assert(Math.abs(parts[0].size-1288.21)<1e-6)
+}
 const lasso=stroke=>S.segment({...job,action:'lasso',stroke})
 const rect=lasso([[10,10],[70,10],[70,60],[10,60]])
 const hole=lasso([[20,20],[40,20],[40,30],[20,30]])
@@ -79,6 +93,10 @@ for(const [id,value] of Object.entries({Tool:'wand',Op:'new',SizePx:512,Toleranc
 tool.update(true)
 tool.click([548002,2943006]);await task
 assert.match(ui('Status').textContent,/selected/)
+ui('BackMask').onclick()
+assert(ui('Outline').disabled)
+ui('ForwardMask').onclick()
+assert(!ui('Outline').disabled)
 ui('Outline').onclick();await task
 assert.equal(d.rows.length,0)
 ui('Approve').onclick()

@@ -1,6 +1,6 @@
 // Cache public viewer code only. Never store a project, Drive request,
 // user link, map tile, blob or API response in the offline cache.
-const VERSION='3.26.0'
+const VERSION='3.27.0'
 const ROOT=self.registration.scope
 const CACHE='orbit-viewer-'+new URL(ROOT).pathname+'-'+VERSION
 const HOME=new URL('index.html',ROOT).href
@@ -276,7 +276,21 @@ async function prepare(list,report){
  if(error)throw error
  if(!complete(await ready(cache),list))throw Error('Storage incomplete')
 }
+async function carrySavedTools(){
+ // Both versions use the same pinned filenames. Copy only viewer assets
+ // from a completed or interrupted setup. Always fetch the new HTML.
+ const previous='orbit-viewer-'+new URL(ROOT).pathname+'-3.26.0'
+ if(!caches.has||!await caches.has(previous))return
+ const from=await caches.open(previous),to=await caches.open(CACHE)
+ const here=await ready(to),old=await ready(from)
+ for(const url of files){
+  if(url===HOME||here.has(url)||!old.has(url))continue
+  const res=await from.match(url,{ignoreVary:true})
+  if(res?.ok)await to.put(url,res)
+ }
+}
 self.addEventListener('install',event=>event.waitUntil((async()=>{
+ await carrySavedTools()
  await prepare(CORE,()=>{})
  await self.skipWaiting()
 })()))

@@ -51,9 +51,9 @@ for(const url of self.urls){
 assert.equal(readyCount,fetches)
 for(const link of [root,root+'index.html',root+'?v=unrelated',root+'?v=older#id=test'])assert.equal(await (await get(link,'navigate')).text(),page)
 for(const url of ['https://www.googleapis.com/drive/v3/files/test','https://tile.openstreetmap.org/test','blob:example',root+'anything.las',root+'survey.jpg',root+'orbit-classic.html',root+'orbit-3.25.1.html'])assert.equal(await get(url),null)
-assert.equal(await get(root+'orbit-ground-333.js','cors',{headers:new Headers({Range:'bytes=0-1'})}),null)
-assert.equal(await get(root+'orbit-ground-333.js','cors',{method:'POST'}),null)
-for(const key of ['orbit-geotiff-2.1.3.js','orbit-ground-333.js','orbit-laz-323.wasm','orbit-profile-330.js','orbit-review-329.js','orbit-capture-317.js','orbit-builder-321.js','libredwg-web.wasm','pdf.worker.min.mjs','sql-wasm.wasm','OBJLoader.js','three.module.js','proj4.js','shapefile.min.js','OrbitControls.js']){
+assert.equal(await get(root+'orbit-ground-334.js','cors',{headers:new Headers({Range:'bytes=0-1'})}),null)
+assert.equal(await get(root+'orbit-ground-334.js','cors',{method:'POST'}),null)
+for(const key of ['orbit-geotiff-2.1.3.js','orbit-ground-334.js','orbit-laz-323.wasm','orbit-profile-330.js','orbit-review-329.js','orbit-capture-317.js','orbit-builder-321.js','libredwg-web.wasm','pdf.worker.min.mjs','sql-wasm.wasm','OBJLoader.js','three.module.js','proj4.js','shapefile.min.js','OrbitControls.js']){
  assert.ok(self.urls.some(s=>s.endsWith(key)),key+' absent')
 }
 saved.delete(root+'orbit-laz-323.wasm')
